@@ -13,16 +13,17 @@ from sqlalchemy import (
     Boolean,
     Column,
     DateTime,
-    Float,
     Integer,
     String,
     Text,
     create_engine,
 )
 from sqlalchemy.orm import declarative_base, sessionmaker
+from fastapi import HTTPException, Request
+from backend.config import _get
 
 # Database file location: PersonaG/backend/personaguard.db
-DB_FILE = Path(__file__).resolve().parent / "personaguard.db"
+DB_FILE = Path(_get("PERSONAGUARD_DB_PATH") or Path(__file__).resolve().parent / "personaguard.db")
 DATABASE_URL = f"sqlite:///{DB_FILE}"
 
 engine = create_engine(
@@ -32,6 +33,24 @@ engine = create_engine(
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
+
+
+class Account(Base):
+    """Authentication registry; personal data lives in a separate SQLite file per account."""
+    __tablename__ = "accounts"
+    id = Column(Integer, primary_key=True)
+    email = Column(String(120), unique=True, nullable=False, index=True)
+    password_hash = Column(String(255), nullable=False)
+    full_name = Column(String(120), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+def account_session(account_id: int):
+    """Open the account's isolated data database; caller closes the session."""
+    account_path = DB_FILE.with_name(f"{DB_FILE.stem}_user_{account_id}.db")
+    account_engine = create_engine(f"sqlite:///{account_path}", connect_args={"check_same_thread": False})
+    account_factory = sessionmaker(autocommit=False, autoflush=False, bind=account_engine)
+    return account_engine, account_factory
 
 
 # ── Database Models ───────────────────────────────────────────────────
@@ -44,9 +63,10 @@ class UserProfile(Base):
     full_name = Column(String(120), default="Demo User")
     email = Column(String(120), default="demo.user@example.com")
     phone = Column(String(50), default="+91 90000 00000")
+    city = Column(String(100), default="")
     handles_json = Column(Text, default='{"linkedin":"demo-user","github":"demo-user","instagram":"demo.user","x":"demo_user"}')
-    consent_given = Column(Boolean, default=True)
-    consent_date = Column(String(20), default="2026-08-19")
+    consent_given = Column(Boolean, default=False)
+    consent_date = Column(String(20), default="")
     created_at = Column(DateTime, default=datetime.utcnow)
 
     def to_dict(self):
@@ -55,6 +75,7 @@ class UserProfile(Base):
             "fullName": self.full_name,
             "email": self.email,
             "phone": self.phone,
+            "city": self.city or "",
             "handles": json.loads(self.handles_json or "{}"),
             "consentGiven": self.consent_given,
             "consentDate": self.consent_date,
@@ -73,8 +94,16 @@ class Finding(Base):
     date_found = Column(String(20), nullable=False)
     recommended_action = Column(Text, nullable=False)
     masked_value = Column(String(200), nullable=True)
-    status = Column(String(20), default="Open")     # Open, Reviewing, Resolved
+    status = Column(String(20), default="Open")     # Open, Reviewing, Resolved, needs_confirmation
     confidence = Column(Integer, default=85)
+    # New fields for live scan results
+    url = Column(Text, nullable=True)
+    snippet = Column(Text, nullable=True)
+    matched_fields_json = Column(Text, default="[]")
+    classification_reason = Column(Text, nullable=True)
+    classification_confidence = Column(Integer, nullable=True)
+    connector_id = Column(String(50), nullable=True)
+    is_cached = Column(Boolean, default=False)
 
     def to_dict(self):
         return {
@@ -88,6 +117,13 @@ class Finding(Base):
             "maskedValue": self.masked_value,
             "status": self.status,
             "confidence": self.confidence,
+            "url": self.url,
+            "snippet": self.snippet,
+            "matchedFields": json.loads(self.matched_fields_json or "[]"),
+            "classificationReason": self.classification_reason,
+            "classificationConfidence": self.classification_confidence,
+            "connectorId": self.connector_id,
+            "isCached": self.is_cached,
         }
 
 
@@ -104,6 +140,10 @@ class RemediationAction(Base):
     description = Column(Text, default="")
     steps_json = Column(Text, default="[]")
     template = Column(Text, nullable=True)
+    requested_at = Column(DateTime, nullable=True)
+    follow_up_date = Column(DateTime, nullable=True)
+    recipient = Column(String(255), nullable=True)
+    finding_id = Column(Integer, nullable=True)
 
     def to_dict(self):
         return {
@@ -116,7 +156,27 @@ class RemediationAction(Base):
             "description": self.description,
             "steps": json.loads(self.steps_json or "[]"),
             "template": self.template,
+            "requestedAt": self.requested_at.isoformat() if self.requested_at else None,
+            "followUpDate": self.follow_up_date.isoformat() if self.follow_up_date else None,
+            "recipient": self.recipient,
+            "findingId": self.finding_id,
         }
+
+
+class DemoOutboxMessage(Base):
+    __tablename__ = "demo_outbox_messages"
+
+    id = Column(Integer, primary_key=True)
+    recipient = Column(String(255), nullable=False)
+    subject = Column(String(255), nullable=False)
+    body = Column(Text, nullable=False)
+    finding_id = Column(Integer, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    def to_dict(self):
+        return {"id": self.id, "recipient": self.recipient, "subject": self.subject,
+                "body": self.body, "findingId": self.finding_id,
+                "createdAt": self.created_at.isoformat() if self.created_at else None}
 
 
 class ScanRecord(Base):
@@ -130,6 +190,13 @@ class ScanRecord(Base):
     findings_count = Column(Integer, default=0)
     sources_count = Column(Integer, default=6)
     error_message = Column(Text, nullable=True)
+    # New fields for live scan results
+    mode = Column(String(20), default="cached")     # live, cached, hybrid
+    sources_live = Column(Integer, default=0)
+    sources_cached = Column(Integer, default=0)
+    sources_skipped = Column(Integer, default=0)
+    duration_ms = Column(Integer, default=0)
+    source_details_json = Column(Text, default="[]")
 
     def to_dict(self):
         return {
@@ -139,6 +206,12 @@ class ScanRecord(Base):
             "findings": self.findings_count,
             "sources": self.sources_count,
             "error": self.error_message,
+            "mode": self.mode,
+            "sourcesLive": self.sources_live,
+            "sourcesCached": self.sources_cached,
+            "sourcesSkipped": self.sources_skipped,
+            "durationMs": self.duration_ms,
+            "sourceDetails": json.loads(self.source_details_json or "[]"),
         }
 
 
@@ -179,20 +252,35 @@ def calculate_exposure_score(db) -> int:
       Initial open state:
         4 * 7.5 (30) + 7 * 3.0 (21) + 9 * 1.5 (13.5) + 7 * 0.5 (3.5) = exactly 68.
     """
-    unresolved_findings = db.query(Finding).filter(Finding.status != "Resolved").all()
+    unresolved_findings = db.query(Finding).filter(Finding.status.in_(["Open", "Reviewing"])).all()
     weight_map = {"Critical": 7.5, "High": 3.0, "Medium": 1.5, "Low": 0.5}
     raw_risk = sum(weight_map.get(f.severity, 0.5) for f in unresolved_findings)
-    return min(100, max(0, round(raw_risk)))
+    return min(100, max(0, int(raw_risk + 0.5)))
 
 
 # ── Database Initialization & Seeding ────────────────────────────────
 
-def init_db():
+def init_db(db_engine=engine, session_factory=SessionLocal, seed_baseline=True):
     """Create all tables and seed initial demo data if database is empty."""
-    Base.metadata.create_all(bind=engine)
+    from backend.audit_log import AuditLog
+    Base.metadata.create_all(bind=db_engine)
+    # SQLite demo database may predate live-scan and takedown fields. Keep existing demo data.
+    from sqlalchemy import inspect, text
+    with db_engine.begin() as connection:
+        for model in (UserProfile, Finding, RemediationAction, ScanRecord, Alert):
+            table = model.__table__
+            existing = {column["name"] for column in inspect(connection).get_columns(table.name)}
+            for column in table.columns:
+                if column.name not in existing:
+                    sql_type = column.type.compile(dialect=db_engine.dialect)
+                    connection.execute(text(f"ALTER TABLE {table.name} ADD COLUMN {column.name} {sql_type}"))
 
-    db = SessionLocal()
+    db = session_factory()
     try:
+        if not seed_baseline:
+            return
+        if db.query(AuditLog).filter(AuditLog.action == "data_deleted").count() > 0 and db.query(UserProfile).count() == 0:
+            return
         # 1. Seed User Profile if not present
         if db.query(UserProfile).count() == 0:
             profile = UserProfile(
@@ -205,8 +293,8 @@ def init_db():
                     "instagram": "demo.user",
                     "x": "demo_user",
                 }),
-                consent_given=True,
-                consent_date="2026-08-19",
+                consent_given=False,
+                consent_date="",
             )
             db.add(profile)
 
@@ -220,20 +308,20 @@ def init_db():
                 ('Date of birth and home address in a directory listing', 'Public web search', 'Personal details', 'Critical', '14/08/****, 42 Elm St.', '2026-10-12', 'Send a removal request to the directory', 'Open'),
                 # 7 High (7 * 3.0 = 21)
                 ('Mobile number visible on public profile', 'LinkedIn (public)', 'Contact info', 'High', '+91 90****00', '2026-10-14', 'Hide contact info', 'Open'),
-                ('Commit history exposes personal e-mail', 'GitHub (public)', 'Contact info', 'High', 'sid.srivas0402@***.com', '2026-10-13', 'Use the no-reply commit e-mail', 'Open'),
+                ('Commit history exposes personal e-mail', 'GitHub (public)', 'Contact info', 'High', 'demo.member@***.invalid', '2026-10-13', 'Use the no-reply commit e-mail', 'Open'),
                 ('Old forum profile lists phone number', 'Public web search', 'Contact info', 'High', '+91 91****34', '2026-10-13', 'Edit or delete the forum profile', 'Open'),
-                ('Public résumé PDF shows home address', 'Public web search', 'Personal details', 'High', 'Flat 4B, Green Park...', '2026-10-11', 'Remove the address from the résumé', 'Open'),
-                ('Handle linked to full name on an old account', 'Public web search', 'Social profile', 'High', '@sid_srivas07', '2026-10-11', 'Review account visibility', 'Open'),
+                ('Public résumé PDF shows home address', 'Public web search', 'Personal details', 'High', '42 Fiction Lane...', '2026-10-11', 'Remove the address from the résumé', 'Open'),
+                ('Handle linked to full name on an old account', 'Public web search', 'Social profile', 'High', '@demo_member', '2026-10-11', 'Review account visibility', 'Open'),
                 ('Public friends list reveals family members', 'Public web search', 'Social profile', 'High', '8 close relatives visible', '2026-10-10', 'Set the friends list to private', 'Open'),
                 ('Candidate image match on a public page (simulated)', 'Simulated demo dataset', 'Image match', 'High', 'candidate_1.jpg (91% sim)', '2026-10-10', 'Review the match, then confirm or reject it', 'Open'),
                 # 9 Medium (9 * 1.5 = 13.5)
-                ('Home city, school name and date of birth', 'Personal blog, 2019', 'Personal details', 'Medium', 'Bengaluru, 199*', '2026-10-09', 'Request removal', 'Open'),
+                ('Home city, school name and date of birth', 'Personal blog, 2019', 'Personal details', 'Medium', 'Harbor City, 199*', '2026-10-09', 'Request removal', 'Open'),
                 ('Bio shows city and workplace', 'LinkedIn (public)', 'Social profile', 'Medium', 'Senior Engineer @ ...', '2026-10-09', 'Shorten the public bio', 'Open'),
-                ('Old Q&A profile uses real name', 'Public web search', 'Social profile', 'Medium', 'User "Siddhant S."', '2026-10-08', 'Deactivate the unused profile', 'Open'),
+                ('Old Q&A profile uses real name', 'Public web search', 'Social profile', 'Medium', 'User "Demo M."', '2026-10-08', 'Deactivate the unused profile', 'Open'),
                 ('Alumni directory lists graduation year', 'Public web search', 'Personal details', 'Medium', 'B.Tech, Class of 202*', '2026-10-08', 'Ask the directory to hide it', 'Open'),
                 ('Public comments reveal daily routine', 'Personal blog, 2019', 'Personal details', 'Medium', '3 posts with schedule info', '2026-10-07', 'Remove or edit the comments', 'Open'),
                 ('Event attendance list is public', 'Public web search', 'Social profile', 'Medium', 'PersonaConf 2026 attendee', '2026-10-07', 'Make attendance private', 'Open'),
-                ('Public repos list a university e-mail', 'GitHub (public)', 'Contact info', 'Medium', 'sid@univ.edu', '2026-10-06', 'Replace with a no-reply address', 'Open'),
+                ('Public repos list a university e-mail', 'GitHub (public)', 'Contact info', 'Medium', 'demo@school.invalid', '2026-10-06', 'Replace with a no-reply address', 'Open'),
                 ('Profile photo reused across sites (simulated)', 'Simulated demo dataset', 'Image match', 'Medium', 'avatar_photo.png', '2026-10-06', 'Use different photos per site', 'Open'),
                 ('Old portfolio page shows age', 'Personal blog, 2019', 'Personal details', 'Medium', 'Age: 2*', '2026-10-05', 'Remove the age line', 'Open'),
                 # 7 Low (7 * 0.5 = 3.5)
@@ -241,9 +329,9 @@ def init_db():
                 ('Public follower count and interests', 'LinkedIn (public)', 'Social profile', 'Low', '500+ connections visible', '2026-10-04', 'Limit who can see connections', 'Open'),
                 ('Old blog post mentions hobbies', 'Personal blog, 2019', 'Personal details', 'Low', 'Rock climbing, photography', '2026-10-04', 'Archive the post', 'Open'),
                 ('Starred repositories reveal interests', 'GitHub (public)', 'Social profile', 'Low', '14 private tool forks', '2026-10-03', 'Hide starred repositories', 'Open'),
-                ('Search snippet shows full name', 'Public web search', 'Personal details', 'Low', 'Siddhant Srivastava', '2026-10-03', 'No action needed; monitor', 'Open'),
+                ('Search snippet shows full name', 'Public web search', 'Personal details', 'Low', 'Demo Member One', '2026-10-03', 'No action needed; monitor', 'Open'),
                 ('Outdated bio on inactive profile', 'LinkedIn (public)', 'Social profile', 'Low', 'Student at...', '2026-10-02', 'Update or remove the bio', 'Open'),
-                ('Username appears on a public tag page', 'Public web search', 'Social profile', 'Low', '@sid_srivas07 tagged in 2 photos', '2026-10-02', 'No action needed; monitor', 'Open'),
+                ('Username appears on a public tag page', 'Public web search', 'Social profile', 'Low', '@demo_member tagged in 2 photos', '2026-10-02', 'No action needed; monitor', 'Open'),
             ]
             for i, r in enumerate(seed_rows):
                 f = Finding(
@@ -257,8 +345,14 @@ def init_db():
                     recommended_action=r[6],
                     status=r[7],
                     confidence=78 + ((i * 7) % 20),
+                    url="https://example.invalid/personaguard-demo/listing" if i == 3 else None,
                 )
                 db.add(f)
+
+        # Add a clearly synthetic exact URL to older seeded demo databases.
+        demo_directory = db.query(Finding).filter(Finding.title == "Date of birth and home address in a directory listing").first()
+        if demo_directory and not demo_directory.url:
+            demo_directory.url = "https://example.invalid/personaguard-demo/listing"
 
         # 3. Seed Remediation Actions if not present
         if db.query(RemediationAction).count() == 0:
@@ -367,10 +461,24 @@ def init_db():
         db.close()
 
 
-def get_db():
+class DismissedResult(Base):
+    """URLs the user marked as 'Not me' — remembered so they don't return on re-scan."""
+    __tablename__ = "dismissed_results"
+
+    id = Column(Integer, primary_key=True, index=True)
+    canonical_url = Column(String(500), unique=True, nullable=False)
+    dismissed_at = Column(DateTime, default=datetime.utcnow)
+
+
+def get_db(request: Request):
     """Dependency helper to yield database session per request."""
-    db = SessionLocal()
+    account_id = getattr(request.state, "account_id", None)
+    if account_id is None:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    account_engine, factory = account_session(account_id)
+    db = factory()
     try:
         yield db
     finally:
         db.close()
+        account_engine.dispose()

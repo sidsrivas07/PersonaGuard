@@ -26,7 +26,7 @@ export const SEVERITY_WEIGHTS = {
 
 export function computeExposureScore(findingsList) {
   if (!findingsList || !Array.isArray(findingsList)) return 0;
-  const open = findingsList.filter((f) => f.status !== 'Resolved');
+  const open = findingsList.filter((f) => ['Open', 'Reviewing'].includes(f.status));
   const raw = open.reduce((sum, f) => sum + (SEVERITY_WEIGHTS[f.severity] || 0), 0);
   return Math.min(100, Math.max(0, Math.round(raw)));
 }
@@ -112,7 +112,7 @@ export const initialFindings = [
     source: 'GitHub (public)',
     category: 'Contact info',
     severity: 'High',
-    maskedValue: 'sid.srivas0402@***.com',
+    maskedValue: 'demo.member@***.invalid',
     status: 'Open',
     dateFound: '2026-10-13',
     recommendedAction: 'Use the no-reply commit e-mail',
@@ -136,7 +136,7 @@ export const initialFindings = [
     source: 'Public web search',
     category: 'Personal details',
     severity: 'High',
-    maskedValue: 'Flat 4B, Green Park...',
+    maskedValue: '42 Fiction Lane...',
     status: 'Open',
     dateFound: '2026-10-11',
     recommendedAction: 'Remove the address from the résumé',
@@ -148,7 +148,7 @@ export const initialFindings = [
     source: 'Public web search',
     category: 'Social profile',
     severity: 'High',
-    maskedValue: '@sid_srivas07',
+    maskedValue: '@demo_member',
     status: 'Open',
     dateFound: '2026-10-11',
     recommendedAction: 'Review account visibility',
@@ -186,7 +186,7 @@ export const initialFindings = [
     source: 'Personal blog, 2019',
     category: 'Personal details',
     severity: 'Medium',
-    maskedValue: 'Bengaluru, 199*',
+    maskedValue: 'Harbor City, 199*',
     status: 'Open',
     dateFound: '2026-10-09',
     recommendedAction: 'Request removal',
@@ -210,7 +210,7 @@ export const initialFindings = [
     source: 'Public web search',
     category: 'Social profile',
     severity: 'Medium',
-    maskedValue: 'User "Siddhant S."',
+    maskedValue: 'User "Demo M."',
     status: 'Open',
     dateFound: '2026-10-08',
     recommendedAction: 'Deactivate the unused profile',
@@ -258,7 +258,7 @@ export const initialFindings = [
     source: 'GitHub (public)',
     category: 'Contact info',
     severity: 'Medium',
-    maskedValue: 'sid@univ.edu',
+    maskedValue: 'demo@school.invalid',
     status: 'Open',
     dateFound: '2026-10-06',
     recommendedAction: 'Replace with a no-reply address',
@@ -344,7 +344,7 @@ export const initialFindings = [
     source: 'Public web search',
     category: 'Personal details',
     severity: 'Low',
-    maskedValue: 'Siddhant Srivastava',
+    maskedValue: 'Demo Member One',
     status: 'Open',
     dateFound: '2026-10-03',
     recommendedAction: 'No action needed; monitor',
@@ -368,7 +368,7 @@ export const initialFindings = [
     source: 'Public web search',
     category: 'Social profile',
     severity: 'Low',
-    maskedValue: '@sid_srivas07 tagged in 2 photos',
+    maskedValue: '@demo_member tagged in 2 photos',
     status: 'Open',
     dateFound: '2026-10-02',
     recommendedAction: 'No action needed; monitor',
@@ -509,8 +509,8 @@ export const initialProfile = {
   email: 'demo.user@example.com',
   phone: '+91 90000 00000',
   handles: { linkedin: 'demo-user', github: 'demo-user', instagram: 'demo.user', x: 'demo_user' },
-  consentGiven: true,
-  consentDate: '2026-08-19',
+  consentGiven: false,
+  consentDate: '',
 };
 
 export const initialSettings = { emailAlerts: true, scanReminder: 'Every 2 weeks' };

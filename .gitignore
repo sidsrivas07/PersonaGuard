@@ -47,8 +47,12 @@ desktop.ini
 
 # Temporary uploads / cache
 temp_uploads/
+.insightface_models/
 *.db
 *.sqlite3
+sandbox/__pycache__/
+sandbox/.cache/
+sandbox/gallery/
 
 
 

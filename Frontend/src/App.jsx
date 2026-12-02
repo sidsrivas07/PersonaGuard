@@ -1,15 +1,18 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
-import Dashboard from './pages/Dashboard';
-import Identity from './pages/Identity';
-import Scans from './pages/Scans';
-import Findings from './pages/Findings';
-import Remediation from './pages/Remediation';
-import Alerts from './pages/Alerts';
-import Reports from './pages/Reports';
-import Settings from './pages/Settings';
+import Login from './pages/Login';
+
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Identity = lazy(() => import('./pages/Identity'));
+const Scans = lazy(() => import('./pages/Scans'));
+const Findings = lazy(() => import('./pages/Findings'));
+const Remediation = lazy(() => import('./pages/Remediation'));
+const Alerts = lazy(() => import('./pages/Alerts'));
+const Reports = lazy(() => import('./pages/Reports'));
+const Settings = lazy(() => import('./pages/Settings'));
+const Outbox = lazy(() => import('./pages/Outbox'));
 
 // NAVIGATION: no router library. `page` (from context) is a string such as 'findings'.
 // This map turns that string into the page component to show.
@@ -22,12 +25,14 @@ const PAGES = {
   alerts: { title: 'Alerts', component: Alerts },
   reports: { title: 'Reports', component: Reports },
   settings: { title: 'Settings', component: Settings },
+  outbox: { title: 'Demo Outbox', component: Outbox },
 };
 
 function Layout() {
-  const { page, setPage } = useApp();
+  const { page, setPage, authenticated, login, logout, backendLoading, backendError } = useApp();
   const [menuOpen, setMenuOpen] = useState(false); // mobile drawer
-  const { title, component: Page } = PAGES[page];
+  if (!authenticated) return <Login onAuthenticated={login} />;
+  const { title, component: Page } = PAGES[page] || PAGES.dashboard;
 
   const go = (key) => { setPage(key); setMenuOpen(false); window.scrollTo(0, 0); };
 
@@ -37,7 +42,12 @@ function Layout() {
       {menuOpen && <div className="scrim" onClick={() => setMenuOpen(false)} />}
       <div className="main">
         <Header title={title} onMenu={() => setMenuOpen(true)} />
-        <main className="content"><Page /></main>
+        <button className="btn" style={{ alignSelf: 'flex-end', margin: 12 }} onClick={logout}>Log out</button>
+        <main className="content">
+          {backendLoading && <div className="notice" role="status">Loading account data…</div>}
+          {backendError && <div className="notice warn" role="alert">{backendError}</div>}
+          {!backendLoading && <Suspense fallback={<div className="notice">Loading page…</div>}><Page /></Suspense>}
+        </main>
       </div>
     </div>
   );

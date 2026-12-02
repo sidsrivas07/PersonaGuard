@@ -1,14 +1,6 @@
-// SERVICE LAYER: the only file that "talks" to a scanner.
-// Right now it SIMULATES a scan with timers. No internet request is made.
-//
-// FUTURE BACKEND INTEGRATION (replace the function bodies, keep the same inputs/outputs so the UI needs no change):
-//   startScan(profile, options)  -> later: send the profile + consent to your backend, then receive progress/results.
-//   getSimulatedImageMatches()   -> later: return real results from the face-matching module via the backend.
-// Endpoint names are NOT defined yet; decide them together with your backend when it exists.
+// Service layer for backend scans and optional face matching.
+import { apiFetch as fetch } from './api';
 
-import { SOURCES, initialFindings, imageMatches } from '../data/mockData';
-
-const STEP_MS = 700; // 700ms per source gives a responsive ~4.2s full scan
 
 // Findings discovered per source during the audit
 export const SOURCE_FINDINGS_COUNT = {
@@ -24,48 +16,69 @@ export const SOURCE_FINDINGS_COUNT = {
  * Simulated scan. Calls onProgress(percent, sourceName, completedIndex) after each source,
  * then resolves with a scan summary. Rejects if simulateFailure is true.
  */
-export function startScan(profile, { simulateFailure = false, onProgress } = {}) {
-  return new Promise((resolve, reject) => {
-    let done = 0;
-    // Initial 0% progress call with first source
-    onProgress?.(0, SOURCES[0], 0);
-
-    const timer = setInterval(() => {
-      if (simulateFailure && done === 2) {
-        clearInterval(timer);
-        const err = new Error('Simulated failure: "Breach database" timed out. Nothing was changed.');
-        err.sourcesProcessed = done;
-        reject(err);
-        return;
-      }
-      done += 1;
-      const current = SOURCES[done - 1];
-      const percent = Math.round((done / SOURCES.length) * 100);
-      onProgress?.(percent, current, done);
-
-      if (done >= SOURCES.length) {
-        clearInterval(timer);
-        resolve({
-          date: new Date().toISOString().slice(0, 16).replace('T', ' '),
-          status: 'Completed',
-          findings: initialFindings.length, // 27 findings
-          sources: SOURCES.length,
-        });
-      }
-    }, STEP_MS);
+export async function startScan(profile) {
+  const res = await fetch('/api/scans/run-live', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ subject: { fullName: profile.fullName, email: profile.email } }),
   });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || `Scan failed: ${res.status}`);
+  return data;
 }
 
-export function getSimulatedImageMatches() {
-  return imageMatches;
+/**
+ * Fetch current DEMO_MODE setting from backend.
+ */
+export async function fetchDemoMode() {
+  try {
+    const res = await fetch('/api/settings/demo-mode');
+    if (res.ok) {
+      const data = await res.json();
+      return data.mode;
+    }
+  } catch (err) {
+    console.warn('Could not fetch demo mode from backend:', err);
+  }
+  return 'cached';
+}
+
+/**
+ * Update DEMO_MODE setting on backend.
+ */
+export async function updateDemoMode(mode) {
+  const res = await fetch('/api/settings/demo-mode', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mode }),
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to update demo mode: ${res.statusText}`);
+  }
+  return res.json();
+}
+
+/**
+ * Fetch health of all registered connectors.
+ */
+export async function fetchConnectorHealth() {
+  try {
+    const res = await fetch('/api/health/connectors');
+    if (res.ok) {
+      return await res.json();
+    }
+  } catch (err) {
+    console.warn('Could not fetch connector health:', err);
+  }
+  return { mode: 'cached', connectors: [] };
 }
 
 /**
  * Validate a reference photo with the Python face-matching module.
  */
-export async function detectFace(file) {
+export async function detectFace(file, consentGiven = false) {
   const formData = new FormData();
   formData.append('file', file);
+  formData.append('consent_given', String(consentGiven));
 
   const response = await fetch('/api/detect-face', {
     method: 'POST',
@@ -73,7 +86,8 @@ export async function detectFace(file) {
   });
 
   if (!response.ok) {
-    throw new Error(`Face detection failed: ${response.statusText}`);
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.detail || `Face detection failed: ${response.status}`);
   }
 
   return response.json();
@@ -83,10 +97,12 @@ export async function detectFace(file) {
  * Perform real face-matching against candidate images via FastAPI + InsightFace.
  * Falls back gracefully to simulation if backend is unavailable.
  */
-export async function fetchImageMatches({ threshold = 0.45, referenceFile = null } = {}) {
+export async function fetchImageMatches({ threshold = 0.45, referenceFile = null, consentGiven = false } = {}) {
+  if (!referenceFile || !consentGiven) throw new Error('Your photo and biometric consent are required.');
   try {
     const formData = new FormData();
     formData.append('threshold', String(threshold));
+    formData.append('consent_given', String(consentGiven));
     if (referenceFile) {
       formData.append('reference', referenceFile);
     }
@@ -97,7 +113,8 @@ export async function fetchImageMatches({ threshold = 0.45, referenceFile = null
     });
 
     if (!response.ok) {
-      throw new Error(`Match API error ${response.status}`);
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.detail || `Match API error ${response.status}`);
     }
 
     const data = await response.json();
@@ -111,20 +128,8 @@ export async function fetchImageMatches({ threshold = 0.45, referenceFile = null
       };
     }
   } catch (err) {
-    console.warn('Real face matching service unavailable, falling back to simulated data:', err);
+    console.warn('Local face matching service unavailable:', err);
+    return { isLive: false, threshold, totalCandidates: 0, positiveMatches: 0, matches: [], error: err.message };
   }
-
-  return {
-    isLive: false,
-    threshold,
-    totalCandidates: imageMatches.length,
-    positiveMatches: imageMatches.filter((m) => m.similarity >= 70).length,
-    matches: imageMatches.map((m) => ({
-      ...m,
-      filename: m.reference,
-      image_url: null,
-      is_match: m.similarity >= 70,
-      assessment: m.similarity >= 70 ? 'Likely match — possible image reuse found' : 'Low similarity — not matching reference',
-    })),
-  };
+  return { isLive: false, threshold, totalCandidates: 0, positiveMatches: 0, matches: [], error: 'Local face matching unavailable.' };
 }

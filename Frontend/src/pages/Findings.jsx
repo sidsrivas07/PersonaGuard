@@ -8,10 +8,11 @@ import DemoNotice from '../components/DemoNotice';
 const SEVERITIES = ['All', 'Low', 'Medium', 'High', 'Critical'];
 
 export default function Findings() {
-  const { findings } = useApp();
+  const { findings, scans, confirmFinding, latestScanMetadata } = useApp();
   const [query, setQuery] = useState('');
   const [severity, setSeverity] = useState('All');
   const [status, setStatus] = useState('All');
+  const [source, setSource] = useState('All');
   const [selectedId, setSelectedId] = useState(null);
 
   // Filtering happens on every render: keep a finding only if it passes all three checks.
@@ -19,6 +20,7 @@ export default function Findings() {
   const visible = findings.filter((f) =>
     (severity === 'All' || f.severity === severity) &&
     (status === 'All' || f.status === status) &&
+    (source === 'All' || f.source === source) &&
     (!text || [f.title, f.source, f.category].some((v) => v.toLowerCase().includes(text)))
   );
 
@@ -26,11 +28,13 @@ export default function Findings() {
     setQuery('');
     setSeverity('All');
     setStatus('All');
+    setSource('All');
   };
 
   return (
     <div className="stack">
-      <DemoNotice>Simulated demonstration audit findings across 6 public intelligence sources.</DemoNotice>
+      <DemoNotice>{latestScanMetadata?.sourcesLive > 0 ? 'Live scan findings may need your confirmation.' : 'Curated demonstration audit findings across 6 sources.'}</DemoNotice>
+      {scans[0]?.sourceDetails?.some((s) => s.quotaReached && s.cached) && <div className="notice warn">Search quota reached, using cached results.</div>}
       <div className="card stack">
         <div className="row gap wrap">
           <div className="search">
@@ -47,6 +51,11 @@ export default function Findings() {
             <option>Open</option>
             <option>Reviewing</option>
             <option>Resolved</option>
+            <option value="needs_confirmation">Needs confirmation</option>
+          </select>
+          <select aria-label="Filter by source" value={source} onChange={(e) => setSource(e.target.value)}>
+            <option value="All">All sources</option>
+            {[...new Set(findings.map((f) => f.source))].sort().map((s) => <option key={s}>{s}</option>)}
           </select>
         </div>
         <div className="row gap wrap" role="group" aria-label="Filter by severity">
@@ -74,7 +83,7 @@ export default function Findings() {
               </button>
             </div>
           )
-          : <FindingsTable findings={visible} onSelect={(f) => setSelectedId(f.id)} />}
+          : <FindingsTable findings={visible} onSelect={(f) => setSelectedId(f.id)} onConfirm={confirmFinding} />}
       </div>
       {selectedId && <FindingDetail findingId={selectedId} onClose={() => setSelectedId(null)} />}
     </div>

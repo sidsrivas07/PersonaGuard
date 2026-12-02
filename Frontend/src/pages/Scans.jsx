@@ -1,21 +1,39 @@
 import { useState, useEffect } from 'react';
 import { Play, CheckCircle2, AlertTriangle, ScanFace, Sliders, RefreshCw } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { fetchImageMatches, getSimulatedImageMatches } from '../services/scanService';
+import { fetchImageMatches } from '../services/scanService';
+import { apiFetch } from '../services/api';
 import StatusBadge from '../components/StatusBadge';
 import DemoNotice from '../components/DemoNotice';
 import ScanSequence from '../components/ScanSequence';
 
+function CandidateImage({ url, alt }) {
+  const [blobUrl, setBlobUrl] = useState('');
+  useEffect(() => {
+    let active = true;
+    let objectUrl = '';
+    apiFetch(url).then(response => {
+      if (!response.ok) throw new Error('Preview unavailable');
+      return response.blob();
+    }).then(blob => {
+      objectUrl = URL.createObjectURL(blob);
+      if (active) setBlobUrl(objectUrl);
+      else URL.revokeObjectURL(objectUrl);
+    }).catch(() => {});
+    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [url]);
+  return blobUrl ? <img className="match-thumb" src={blobUrl} alt={alt} /> : <div className="match-thumb">Preview unavailable</div>;
+}
+
 export default function Scans() {
-  const { scans, scanState, runScan, profile, referencePhoto, setPage, setScanState } = useApp();
-  const [simulateFailure, setSimulateFailure] = useState(false);
-  const [reviews, setReviews] = useState({}); // matchId -> 'Confirmed' | 'Rejected'
+  const { scans, scanState, runScan, profile, referencePhoto, setPage, setScanState, confirmFinding } = useApp();
+  const [reviews, setReviews] = useState({}); // matchId -> decision
   
   // Face-matching state
   const [matchData, setMatchData] = useState({
     isLive: false,
     threshold: 0.45,
-    matches: getSimulatedImageMatches(),
+    matches: [],
   });
   const [threshold, setThreshold] = useState(0.45);
   const [matchingLoading, setMatchingLoading] = useState(false);
@@ -29,6 +47,7 @@ export default function Scans() {
       const res = await fetchImageMatches({
         threshold,
         referenceFile: referencePhoto?.file || null,
+        consentGiven: Boolean(referencePhoto?.file && profile.consentGiven),
       });
       setMatchData(res);
     } catch (err) {
@@ -39,12 +58,12 @@ export default function Scans() {
   };
 
   useEffect(() => {
-    runFaceMatch();
+    if (referencePhoto?.file && profile.consentGiven) runFaceMatch();
   }, [referencePhoto]);
 
   return (
     <div className="stack">
-      <DemoNotice>Scans here are simulations that run on timers. No website, breach database or search engine is contacted.</DemoNotice>
+      <DemoNotice>Scan sources depend on the selected mode. Cached results are labeled in the scan history.</DemoNotice>
 
       <div className="card stack">
         <div className="row between wrap">
@@ -52,7 +71,7 @@ export default function Scans() {
             <h3>Scan status</h3>
             <StatusBadge value={scanState.status === 'ready' ? 'Ready' : scanState.status === 'scanning' ? 'Scanning' : scanState.status === 'completed' ? 'Completed' : 'Failed'} />
           </div>
-          <button className="btn primary" disabled={!canScan} onClick={() => runScan({ simulateFailure })}>
+          <button className="btn primary" disabled={!canScan} onClick={() => runScan()}>
             <Play size={16} />
             {scanning ? 'Audit running...' : 'Start demonstration scan'}
           </button>
@@ -61,8 +80,6 @@ export default function Scans() {
         {!profile.consentGiven && (
           <div className="notice warn">Consent is needed before a scan. <button className="link" onClick={() => setPage('identity')}>Open My Identity</button></div>
         )}
-
-        <label className="check"><input type="checkbox" checked={simulateFailure} disabled={scanning} onChange={(e) => setSimulateFailure(e.target.checked)} />Make the next scan fail (to demonstrate the error state)</label>
 
         {/* 6-Source Scan Sequence */}
         <ScanSequence
@@ -74,6 +91,7 @@ export default function Scans() {
 
       <div className="card">
         <h3>Scan history</h3>
+        {scans.length === 0 && <p className="muted">No scans yet. Give consent, then start a scan.</p>}
         <div className="table-wrap">
           <table className="table">
             <thead><tr><th>Scan</th><th>Date</th><th>Status</th><th>Findings</th><th>Sources processed</th></tr></thead>
@@ -99,7 +117,7 @@ export default function Scans() {
             {matchData.isLive ? (
               <span className="badge badge-confirmed">InsightFace Engine Live</span>
             ) : (
-              <span className="badge badge-medium">Simulated Preview</span>
+              <span className="badge badge-medium">Local matching unavailable</span>
             )}
           </div>
           <div className="row gap">
@@ -108,6 +126,7 @@ export default function Scans() {
               <span>Threshold: <strong>{threshold}</strong></span>
               <input
                 type="range"
+                aria-label="Face similarity threshold"
                 min="0.25"
                 max="0.75"
                 step="0.05"
@@ -119,7 +138,7 @@ export default function Scans() {
             <button
               className="btn"
               onClick={runFaceMatch}
-              disabled={matchingLoading}
+              disabled={matchingLoading || !referencePhoto?.file || !profile.consentGiven}
             >
               <RefreshCw size={14} className={matchingLoading ? 'spin' : ''} />
               {matchingLoading ? 'Matching…' : 'Re-run Matching'}
@@ -133,21 +152,22 @@ export default function Scans() {
           </div>
         ) : (
           <div className="notice warn">
-            Simulated candidates only. A match similarity shows visual cosine resemblance.
+            {matchData.error || 'Upload your own photo to run local matching.'}
           </div>
         )}
 
         {!referencePhoto && (
           <p className="muted small">
-            No reference photo set. Currently using default test reference portrait. <button className="link" onClick={() => setPage('identity')}>Set photo in My Identity</button>.
+            Upload your own reference photo and give biometric consent in <button className="link" onClick={() => setPage('identity')}>My Identity</button> before matching.
           </p>
         )}
 
         <div className="stack" style={{ gap: '12px' }}>
           {matchData.matches.map((m) => (
             <div key={m.id} className={`match-card ${m.is_match ? 'is-match' : ''}`}>
+              {referencePhoto?.url && <img className="match-thumb" src={referencePhoto.url} alt="Your reference" />}
               {m.image_url ? (
-                <img className="match-thumb" src={m.image_url} alt={m.filename} />
+                <CandidateImage url={m.image_url} alt={m.filename} />
               ) : (
                 <div className="match-thumb" style={{ display: 'grid', placeItems: 'center', background: 'var(--surface-3)', fontSize: '12px', color: 'var(--muted)' }}>
                   Preview
@@ -192,15 +212,19 @@ export default function Scans() {
               </div>
 
               <div>
-                {reviews[m.id] ? (
+                {reviews[m.id] && reviews[m.id] !== 'Needs review' ? (
                   <StatusBadge value={reviews[m.id]} />
                 ) : (
                   <div className="row gap">
-                    <button className="btn small" onClick={() => setReviews({ ...reviews, [m.id]: 'Confirmed' })}>
+                    {reviews[m.id] === 'Needs review' && <span className="muted small">Still awaiting confirmation.</span>}
+                    <button className="btn small" disabled={!m.finding_id} onClick={async () => { if (await confirmFinding(m.finding_id, 'yes')) setReviews({ ...reviews, [m.id]: 'Confirmed' }); }}>
                       Confirm
                     </button>
-                    <button className="btn small" onClick={() => setReviews({ ...reviews, [m.id]: 'Rejected' })}>
+                    <button className="btn small" disabled={!m.finding_id} onClick={async () => { if (await confirmFinding(m.finding_id, 'no')) setReviews({ ...reviews, [m.id]: 'Rejected' }); }}>
                       Reject
+                    </button>
+                    <button className="btn small" disabled={!m.finding_id} onClick={async () => { if (await confirmFinding(m.finding_id, 'not_sure')) setReviews({ ...reviews, [m.id]: 'Needs review' }); }}>
+                      Not sure
                     </button>
                   </div>
                 )}

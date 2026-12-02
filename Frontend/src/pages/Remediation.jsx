@@ -34,9 +34,11 @@ export default function Remediation() {
           </p>
         </div>
         <div className="progress wide" role="progressbar" aria-valuenow={done} aria-valuemin={0} aria-valuemax={remediation.length}>
-          <div className="progress-bar" style={{ width: `${(done / remediation.length) * 100}%` }} />
+          <div className="progress-bar" style={{ width: `${remediation.length ? (done / remediation.length) * 100 : 0}%` }} />
         </div>
       </div>
+
+      {remediation.length === 0 && <p className="muted">No remediation actions yet. Review findings after a scan.</p>}
 
       {remediation.map((a) => {
         const isDone = a.status === 'Completed';

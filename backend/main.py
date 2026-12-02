@@ -7,22 +7,25 @@ exposure scoring, and deep learning face-matching.
 
 import json
 import os
-import shutil
 import tempfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import cv2
 import numpy as np
-from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from backend.config import DemoMode, get_demo_mode, set_demo_mode
 from backend.database import (
+    Account,
     Alert,
+    DismissedResult,
+    DemoOutboxMessage,
     Finding,
     RemediationAction,
     ScanRecord,
@@ -41,32 +44,55 @@ app = FastAPI(
     version="2.0.0",
 )
 
+
+@app.middleware("http")
+async def authenticate_request(request: Request, call_next):
+    """Require a valid bearer token before any private route runs."""
+    if request.method == "OPTIONS" or request.url.path in ("/api/health", "/api/auth/register", "/api/auth/login"):
+        return await call_next(request)
+    from backend.auth import account_from_token
+    header = request.headers.get("authorization", "")
+    if not header.startswith("Bearer "):
+        return JSONResponse(status_code=401, content={"detail": "Authentication required."})
+    try:
+        account = account_from_token(header[7:])
+    except HTTPException as exc:
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+    request.state.account_id = account.id
+    return await call_next(request)
+
 # CORS setup for frontend development
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_credentials=False,
     allow_methods=["*"],
-    allow_headers=["*"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 # Directory configurations
 BASE_DIR = Path(__file__).resolve().parent.parent
 CANDIDATES_DIR = BASE_DIR / "tests" / "test_images" / "candidates"
-REFERENCE_DIR = BASE_DIR / "tests" / "test_images" / "reference"
 TEMP_UPLOAD_DIR = BASE_DIR / "temp_uploads"
 TEMP_UPLOAD_DIR.mkdir(exist_ok=True)
 
+
+def candidate_dir():
+    return BASE_DIR / "sandbox" / "gallery" / "candidates" if get_demo_mode() == DemoMode.SANDBOX else CANDIDATES_DIR
+
 # Shared InsightFace Computer Vision models
 cv_config = FaceMatchConfig(similarity_threshold=0.45)
-pipeline = FaceMatchPipeline(cv_config)
 detector = FaceDetector(cv_config)
 
 
 @app.on_event("startup")
 def on_startup():
     """Ensure database tables exist and baseline demo data is seeded."""
-    init_db()
+    init_db(seed_baseline=False)
+    # Also create audit_log and dismissed_results tables
+    from backend.audit_log import AuditLog
+    from backend.database import Base, engine
+    Base.metadata.create_all(bind=engine)
 
 
 # ── Pydantic Request Models ──────────────────────────────────────────
@@ -75,6 +101,7 @@ class ProfileUpdate(BaseModel):
     fullName: Optional[str] = None
     email: Optional[str] = None
     phone: Optional[str] = None
+    city: Optional[str] = None
     handles: Optional[Dict[str, str]] = None
     consentGiven: Optional[bool] = None
     consentDate: Optional[str] = None
@@ -84,8 +111,72 @@ class FindingStatusUpdate(BaseModel):
     status: str  # "Open", "Reviewing", "Resolved"
 
 
+class FindingClassificationUpdate(BaseModel):
+    severity: str
+    label: Optional[str] = None
+
+
+class TakedownDraftRequest(BaseModel):
+    recipient: str
+
+
+class TakedownRequest(BaseModel):
+    findingId: int
+    recipient: str
+    subject: str
+    body: str
+
+
+class OutboxWrite(BaseModel):
+    recipient: str
+    subject: str
+    body: str
+    findingId: Optional[int] = None
+
+
 class ScanRunRequest(BaseModel):
     simulateFailure: Optional[bool] = False
+    subject: Optional[Dict[str, str]] = None
+
+
+class LiveScanRequest(BaseModel):
+    subject: Dict[str, str]
+
+
+class AuthRequest(BaseModel):
+    email: str
+    password: str
+    fullName: Optional[str] = None
+
+
+@app.post("/api/auth/register")
+def register(payload: AuthRequest):
+    from backend.auth import _secret, create_account, token_for
+    _secret()
+    account = create_account(payload.email, payload.fullName or "", payload.password)
+    return {"accessToken": token_for(account), "tokenType": "bearer", "expiresIn": 1800}
+
+
+@app.post("/api/auth/login")
+def login(payload: AuthRequest, request: Request):
+    from backend.auth import check_login_rate, clear_login_rate, token_for, verify_password
+    key = f"{request.client.host if request.client else 'local'}:{payload.email.lower()}"
+    check_login_rate(key)
+    db = SessionLocal()
+    try:
+        account = db.query(Account).filter(Account.email == payload.email.strip().lower()).first()
+        if account is None or not verify_password(payload.password, account.password_hash):
+            raise HTTPException(status_code=401, detail="Invalid email or password.")
+        token = token_for(account)
+        clear_login_rate(key)
+        return {"accessToken": token, "tokenType": "bearer", "expiresIn": 1800}
+    finally:
+        db.close()
+
+
+def require_own_subject(subject, profile):
+    if not subject or subject.get("fullName") != profile.full_name or subject.get("email") != profile.email:
+        raise HTTPException(status_code=403, detail="Scan subject must match your registered profile.")
 
 
 # ── Dashboard & Metrics Endpoints ────────────────────────────────────
@@ -112,13 +203,7 @@ def get_dashboard_data(db: Session = Depends(get_db)):
     resolved_count = sum(1 for f in findings if f.status == "Resolved")
 
     # Dynamic trend history: past scans + current live score
-    trend_history = [
-        {"label": "Scan 1", "score": 86},
-        {"label": "Scan 2", "score": 81},
-        {"label": "Scan 3", "score": 74},
-        {"label": "Scan 4", "score": 70},
-        {"label": "Live Now", "score": score},
-    ]
+    trend_history = [{"label": "Live Now", "score": score}]
 
     recent_findings = [f.to_dict() for f in findings[:6]]
 
@@ -155,7 +240,7 @@ def get_profile(db: Session = Depends(get_db)):
 
 
 @app.put("/api/profile")
-def update_profile(update_data: ProfileUpdate, db: Session = Depends(get_db)):
+def update_profile(update_data: ProfileUpdate, request: Request, db: Session = Depends(get_db)):
     """Update profile identity details and consent records."""
     profile = db.query(UserProfile).first()
     if not profile:
@@ -165,17 +250,31 @@ def update_profile(update_data: ProfileUpdate, db: Session = Depends(get_db)):
     if update_data.fullName is not None:
         profile.full_name = update_data.fullName
     if update_data.email is not None:
-        profile.email = update_data.email
+        registry = SessionLocal()
+        try:
+            account = registry.query(Account).filter(Account.id == request.state.account_id).first()
+            if account is None or update_data.email.strip().lower() != account.email:
+                raise HTTPException(status_code=403, detail="Profile email must match your registered account.")
+        finally:
+            registry.close()
+        profile.email = update_data.email.strip().lower()
     if update_data.phone is not None:
         profile.phone = update_data.phone
+    if update_data.city is not None:
+        profile.city = update_data.city
     if update_data.handles is not None:
         profile.handles_json = json.dumps(update_data.handles)
+    previous_consent = profile.consent_given
     if update_data.consentGiven is not None:
         profile.consent_given = update_data.consentGiven
     if update_data.consentDate is not None:
         profile.consent_date = update_data.consentDate
 
     db.commit()
+    if update_data.consentGiven is not None and update_data.consentGiven != previous_consent:
+        from backend.audit_log import log_action
+        log_action(db, "consent_changed", resource_type="profile", resource_id=str(profile.id),
+                   details=json.dumps({"given": update_data.consentGiven}))
     db.refresh(profile)
     return profile.to_dict()
 
@@ -213,8 +312,15 @@ def update_finding_status(
     if not finding:
         raise HTTPException(status_code=404, detail="Finding not found.")
 
+    if payload.status not in ("Open", "Reviewing", "Resolved"):
+        raise HTTPException(status_code=422, detail="Invalid status.")
+    if finding.status == "needs_confirmation":
+        raise HTTPException(status_code=409, detail="Confirm this finding first.")
     finding.status = payload.status
     db.commit()
+    from backend.audit_log import log_action
+    log_action(db, "finding_status_changed", resource_type="finding", resource_id=str(finding_id),
+               details=json.dumps({"status": payload.status}))
     db.refresh(finding)
 
     # Return updated finding along with recalculated exposure score
@@ -225,6 +331,24 @@ def update_finding_status(
     }
 
 
+@app.patch("/api/findings/{finding_id}/classify")
+def override_classification(finding_id: int, payload: FindingClassificationUpdate, db: Session = Depends(get_db)):
+    from backend.audit_log import log_action
+    if payload.severity not in ("Low", "Medium", "High", "Critical"):
+        raise HTTPException(status_code=422, detail="Invalid severity.")
+    finding = db.query(Finding).filter(Finding.id == finding_id).first()
+    if not finding:
+        raise HTTPException(status_code=404, detail="Finding not found.")
+    old_severity = finding.severity
+    finding.severity = payload.severity
+    finding.classification_reason = payload.label or "User override"
+    finding.classification_confidence = None
+    db.commit()
+    log_action(db, "classification_overridden", resource_type="finding", resource_id=str(finding_id),
+               details=json.dumps({"from": old_severity, "to": payload.severity}))
+    return {"finding": finding.to_dict(), "exposureScore": calculate_exposure_score(db)}
+
+
 # ── Remediation Endpoints ────────────────────────────────────────────
 
 @app.get("/api/remediation")
@@ -232,6 +356,73 @@ def list_remediation_actions(db: Session = Depends(get_db)):
     """Fetch all remediation tasks and their score impact."""
     actions = db.query(RemediationAction).all()
     return [a.to_dict() for a in actions]
+
+
+@app.post("/api/findings/{finding_id}/takedown-draft")
+def takedown_draft(finding_id: int, payload: TakedownDraftRequest, db: Session = Depends(get_db)):
+    from backend.audit_log import log_action
+    from backend.takedown import generate_takedown_draft
+    finding = db.query(Finding).filter(Finding.id == finding_id).first()
+    profile = db.query(UserProfile).first()
+    if not finding or not profile:
+        raise HTTPException(status_code=404, detail="Finding or profile not found.")
+    try:
+        draft = generate_takedown_draft(finding, profile, payload.recipient)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    log_action(db, "takedown_draft_created", resource_type="finding", resource_id=str(finding_id))
+    return draft
+
+
+@app.post("/api/remediation/request-takedown")
+def request_takedown(payload: TakedownRequest, db: Session = Depends(get_db)):
+    from backend.audit_log import log_action
+    from backend.takedown import validate_recipient
+    finding = db.query(Finding).filter(Finding.id == payload.findingId).first()
+    if not finding:
+        raise HTTPException(status_code=404, detail="Finding not found.")
+    try:
+        recipient = validate_recipient(payload.recipient)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    now = datetime.utcnow()
+    action = RemediationAction(title=f"Follow up removal: {finding.title}", priority=finding.severity,
+                               status="Requested", impact=0, finding_id=finding.id, recipient=recipient,
+                               requested_at=now, follow_up_date=now + timedelta(days=14),
+                               description=f"Follow up with {recipient} about {finding.url or 'the finding'}.",
+                               template=payload.body)
+    db.add(action)
+    db.add(Alert(type="reminder", title="Follow up on removal request",
+                 message=f"Follow up about finding #{finding.id}.",
+                 time=(now + timedelta(days=14)).strftime("%Y-%m-%d %H:%M")))
+    if get_demo_mode() != DemoMode.LIVE:
+        from backend.takedown import DemoOutboxSender
+        DemoOutboxSender().send(db, recipient, payload.subject, payload.body, finding.id)
+    db.commit()
+    log_action(db, "takedown_requested", resource_type="finding", resource_id=str(finding.id))
+    db.refresh(action)
+    return action.to_dict()
+
+
+@app.get("/api/outbox")
+def list_outbox(db: Session = Depends(get_db)):
+    if get_demo_mode() == DemoMode.LIVE:
+        raise HTTPException(status_code=403, detail="Demo outbox is unavailable in live mode.")
+    return [m.to_dict() for m in db.query(DemoOutboxMessage).order_by(DemoOutboxMessage.id.desc()).all()]
+
+
+@app.post("/api/outbox")
+def write_outbox(payload: OutboxWrite, db: Session = Depends(get_db)):
+    if get_demo_mode() == DemoMode.LIVE:
+        raise HTTPException(status_code=403, detail="Demo outbox is unavailable in live mode.")
+    from backend.audit_log import log_action
+    from backend.takedown import DemoOutboxSender
+    try:
+        message = DemoOutboxSender().send(db, payload.recipient, payload.subject, payload.body, payload.findingId)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    log_action(db, "demo_outbox_written", resource_type="outbox", resource_id=str(message.id))
+    return message.to_dict()
 
 
 @app.post("/api/remediation/{action_id}/toggle")
@@ -244,7 +435,7 @@ def toggle_remediation_action(action_id: int, db: Session = Depends(get_db)):
     if not action:
         raise HTTPException(status_code=404, detail="Action not found.")
 
-    new_status = "Completed" if action.status == "Pending" else "Pending"
+    new_status = "Pending" if action.status == "Completed" else "Completed"
     action.status = new_status
 
     # Update associated findings
@@ -256,6 +447,9 @@ def toggle_remediation_action(action_id: int, db: Session = Depends(get_db)):
                 finding.status = "Resolved" if new_status == "Completed" else "Open"
 
     db.commit()
+    from backend.audit_log import log_action
+    log_action(db, "remediation_status_changed", resource_type="remediation", resource_id=str(action_id),
+               details=json.dumps({"status": new_status}))
     db.refresh(action)
 
     new_score = calculate_exposure_score(db)
@@ -275,10 +469,17 @@ def list_scans(db: Session = Depends(get_db)):
 
 
 @app.post("/api/scans/run")
-def run_scan(request: ScanRunRequest, db: Session = Depends(get_db)):
+def run_scan(request: ScanRunRequest, http_request: Request, db: Session = Depends(get_db)):
     """
     Record and execute an audit scan across sources.
     """
+    profile = db.query(UserProfile).first()
+    if not profile:
+        raise HTTPException(status_code=400, detail="No profile found.")
+    require_own_subject(request.subject, profile)
+    if not profile.consent_given:
+        raise HTTPException(status_code=403, detail="Consent required before scanning.")
+    enforce_scan_limit(http_request.state.account_id)
     scan_number = db.query(ScanRecord).count() + 1
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
 
@@ -304,6 +505,9 @@ def run_scan(request: ScanRunRequest, db: Session = Depends(get_db)):
 
     db.add(record)
     db.commit()
+    from backend.audit_log import log_action
+    log_action(db, "scan_completed" if record.status == "Completed" else "scan_failed", resource_type="scan",
+               resource_id=record.scan_label)
     db.refresh(record)
 
     return record.to_dict()
@@ -315,7 +519,8 @@ def run_scan(request: ScanRunRequest, db: Session = Depends(get_db)):
 def list_alerts(db: Session = Depends(get_db)):
     """Fetch notifications and security alerts."""
     alerts = db.query(Alert).order_by(Alert.id.desc()).all()
-    return [a.to_dict() for a in alerts]
+    now = datetime.utcnow().strftime("%Y-%m-%d %H:%M")
+    return [a.to_dict() for a in alerts if a.type != "reminder" or a.time <= now]
 
 
 @app.patch("/api/alerts/{alert_id}/read")
@@ -343,13 +548,24 @@ def health_check():
 
 
 @app.post("/api/detect-face")
-async def detect_face(file: UploadFile = File(...)):
+async def detect_face(file: UploadFile = File(...), consent_given: bool = Form(False), db: Session = Depends(get_db)):
     """
     Validate and detect faces in an uploaded reference portrait.
     Returns relative bounding box and confidence score.
     """
+    from backend.audit_log import log_action
+    if not consent_given:
+        log_action(db, "biometric_consent", details='{"given": false, "operation": "detect"}')
+        raise HTTPException(status_code=403, detail="Biometric consent required.")
+    profile = db.query(UserProfile).first()
+    if not profile or not profile.consent_given:
+        log_action(db, "biometric_consent", details='{"given": true, "profile_consent": false, "operation": "detect"}')
+        raise HTTPException(status_code=403, detail="Profile scan consent required.")
+    log_action(db, "biometric_consent", details='{"given": true, "operation": "detect"}')
     try:
-        contents = await file.read()
+        contents = await file.read(10 * 1024 * 1024 + 1)
+        if len(contents) > 10 * 1024 * 1024 or file.content_type not in ("image/png", "image/jpeg"):
+            raise HTTPException(status_code=400, detail="Use a PNG or JPEG under 10 MB.")
         nparr = np.frombuffer(contents, np.uint8)
         img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
 
@@ -378,11 +594,6 @@ async def detect_face(file: UploadFile = File(...)):
             "height": round(((y2 - y1) / h) * 100, 2),
         }
 
-        # Cache reference image locally for active session
-        saved_ref_path = TEMP_UPLOAD_DIR / "current_reference.png"
-        with open(saved_ref_path, "wb") as f:
-            f.write(contents)
-
         return {
             "success": True,
             "face_detected": True,
@@ -394,20 +605,22 @@ async def detect_face(file: UploadFile = File(...)):
             "message": f"Successfully detected {len(faces)} face(s). Primary face confidence: {round(primary_face.detection_confidence * 100, 1)}%",
         }
 
-    except Exception as e:
-        return JSONResponse(
-            status_code=500,
-            content={"success": False, "error": str(e)},
-        )
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=503, detail="Face detection unavailable.")
+    finally:
+        log_action(db, "raw_photo_deleted", resource_type="photo", details='{"operation": "detect"}')
 
 
 @app.get("/api/candidates")
 def list_candidates():
     """List all candidate images available in the candidate pool."""
     candidates = []
-    if CANDIDATES_DIR.exists():
-        for idx, img_file in enumerate(sorted(CANDIDATES_DIR.iterdir()), 1):
-            if img_file.is_file() and not img_file.name.startswith("."):
+    directory = candidate_dir()
+    if directory.exists():
+        for idx, img_file in enumerate(sorted(directory.iterdir()), 1):
+            if img_file.is_file() and img_file.suffix.lower() in (".png", ".jpg", ".jpeg"):
                 candidates.append({
                     "id": idx,
                     "filename": img_file.name,
@@ -420,8 +633,9 @@ def list_candidates():
 @app.get("/api/candidates/image/{filename}")
 def get_candidate_image(filename: str):
     """Serve a candidate image file for UI previews."""
-    file_path = CANDIDATES_DIR / filename
-    if not file_path.exists() or not file_path.is_file():
+    directory = candidate_dir()
+    file_path = directory / filename
+    if file_path.resolve().parent != directory.resolve() or file_path.suffix.lower() not in (".png", ".jpg", ".jpeg") or not file_path.is_file():
         raise HTTPException(status_code=404, detail="Candidate image not found.")
     return FileResponse(file_path)
 
@@ -430,37 +644,43 @@ def get_candidate_image(filename: str):
 async def match_face(
     reference: Optional[UploadFile] = File(None),
     threshold: Optional[float] = Form(0.45),
+    consent_given: bool = Form(False),
     db: Session = Depends(get_db),
 ):
     """
     Compare the reference face against all candidate images using ArcFace.
     """
+    from backend.audit_log import log_action
+    if not consent_given:
+        log_action(db, "biometric_consent", details='{"given": false, "operation": "match"}')
+        raise HTTPException(status_code=403, detail="Biometric consent required.")
+    profile = db.query(UserProfile).first()
+    if not profile or not profile.consent_given:
+        log_action(db, "biometric_consent", details='{"given": true, "profile_consent": false, "operation": "match"}')
+        raise HTTPException(status_code=403, detail="Profile scan consent required.")
+    if reference is None:
+        raise HTTPException(status_code=400, detail="Upload a reference image you have permission to use.")
+    if threshold is None or not 0 <= threshold <= 1:
+        raise HTTPException(status_code=422, detail="Threshold must be between 0 and 1.")
+    log_action(db, "biometric_consent", details='{"given": true, "operation": "match"}')
     temp_ref_path = None
     try:
         if reference is not None:
-            temp_ref = tempfile.NamedTemporaryFile(delete=False, suffix=".png")
-            content = await reference.read()
-            temp_ref.write(content)
-            temp_ref.close()
-            temp_ref_path = temp_ref.name
-        else:
-            cached_ref = TEMP_UPLOAD_DIR / "current_reference.png"
-            default_ref = REFERENCE_DIR / "rdj_reference.png"
-            if cached_ref.exists():
-                temp_ref_path = str(cached_ref)
-            elif default_ref.exists():
-                temp_ref_path = str(default_ref)
-            else:
-                raise HTTPException(
-                    status_code=400,
-                    detail="No reference image provided and no cached reference found.",
-                )
+            content = await reference.read(10 * 1024 * 1024 + 1)
+            if len(content) > 10 * 1024 * 1024 or reference.content_type not in ("image/png", "image/jpeg"):
+                raise HTTPException(status_code=400, detail="Use a PNG or JPEG under 10 MB.")
+            if cv2.imdecode(np.frombuffer(content, np.uint8), cv2.IMREAD_COLOR) is None:
+                raise HTTPException(status_code=400, detail="Invalid image file.")
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".png") as temp_ref:
+                temp_ref_path = temp_ref.name
+                temp_ref.write(content)
 
+        directory = candidate_dir()
         candidate_paths = [
             str(f)
-            for f in sorted(CANDIDATES_DIR.iterdir())
-            if f.is_file() and not f.name.startswith(".")
-        ]
+            for f in sorted(directory.iterdir())
+            if f.is_file() and f.suffix.lower() in (".png", ".jpg", ".jpeg")
+        ] if directory.exists() else []
 
         if not candidate_paths:
             return {
@@ -483,8 +703,22 @@ async def match_face(
             sim_score = match.similarity_score if match.similarity_score is not None else 0.0
             sim_pct = round(max(0.0, sim_score) * 100, 1)
 
+            finding_id = None
+            if match.is_match:
+                image_url = f"/api/candidates/image/{filename}"
+                existing = db.query(Finding).filter(Finding.url == image_url).first()
+                if not existing:
+                    existing = Finding(title=f"Possible image match: {filename}", source="Candidate image pool",
+                                       category="Image match", severity="High", date_found=datetime.utcnow().date().isoformat(),
+                                       recommended_action="Confirm whether this is your image.", masked_value=f"{sim_pct}% similarity",
+                                       status="needs_confirmation", confidence=int(sim_pct), url=image_url)
+                    db.add(existing)
+                    db.flush()
+                finding_id = existing.id
+
             matches_output.append({
                 "id": idx,
+                "finding_id": finding_id,
                 "filename": filename,
                 "source": "Web Scan Discovery (Public media)",
                 "image_url": f"/api/candidates/image/{filename}",
@@ -499,6 +733,7 @@ async def match_face(
                     else "Low similarity — not matching reference"
                 ),
             })
+        db.commit()
 
         return {
             "success": True,
@@ -509,14 +744,343 @@ async def match_face(
             "matches": matches_output,
         }
 
-    except Exception as e:
-        return JSONResponse(
-            status_code=500,
-            content={"success": False, "error": str(e)},
-        )
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=503, detail="Face matching unavailable.")
     finally:
-        if reference is not None and temp_ref_path and os.path.exists(temp_ref_path):
+        if temp_ref_path and os.path.exists(temp_ref_path):
             try:
                 os.remove(temp_ref_path)
             except OSError:
                 pass
+        log_action(db, "raw_photo_deleted", resource_type="photo", details='{"operation": "match"}')
+
+
+# ── Live Scan Engine Endpoints ───────────────────────────────────────
+
+class DemoModeUpdate(BaseModel):
+    mode: str  # "live", "cached", "hybrid"
+
+
+class FindingConfirmation(BaseModel):
+    decision: str  # yes | no | not_sure
+
+
+# Rate limit tracking (in-process; replace with Redis in production)
+_scan_timestamps: dict[int, list[float]] = {}
+_last_connector_states: dict[str, str] = {}
+
+
+def enforce_scan_limit(account_id: int):
+    import time as _time
+    from backend.config import SCAN_RATE_LIMIT_PER_HOUR
+    now = _time.time()
+    recent = [t for t in _scan_timestamps.get(account_id, []) if t > now - 3600]
+    if len(recent) >= SCAN_RATE_LIMIT_PER_HOUR:
+        raise HTTPException(status_code=429, detail="Scan rate limit reached. Try again later.")
+    recent.append(now)
+    _scan_timestamps[account_id] = recent
+
+
+@app.get("/api/settings/demo-mode")
+def get_current_demo_mode():
+    """Return current DEMO_MODE setting."""
+    mode = get_demo_mode()
+    return {"mode": mode.value}
+
+
+@app.put("/api/settings/demo-mode")
+def update_demo_mode(payload: DemoModeUpdate, db: Session = Depends(get_db)):
+    """Switch DEMO_MODE at runtime (live / cached / hybrid)."""
+    try:
+        new_mode = DemoMode(payload.mode.lower())
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid mode. Use: live, cached, hybrid, sandbox")
+    set_demo_mode(new_mode)
+
+    from backend.audit_log import log_action
+    log_action(db, action="demo_mode_changed", details=json.dumps({"new_mode": new_mode.value}))
+
+    return {"mode": new_mode.value}
+
+
+@app.post("/api/scans/run-live")
+async def run_live_scan(request: LiveScanRequest, http_request: Request, db: Session = Depends(get_db)):
+    """
+    Execute a real scan through the connector pool.
+    Respects DEMO_MODE (live / cached / hybrid).
+    Rate-limited per user.
+    """
+    from backend.audit_log import log_action
+    from backend.scan_engine import run_scan
+
+    # Verify profile exists and consent is given
+    profile_row = db.query(UserProfile).first()
+    if not profile_row:
+        raise HTTPException(status_code=400, detail="No profile found. Set up your identity first.")
+    require_own_subject(request.subject, profile_row)
+    if not profile_row.consent_given:
+        raise HTTPException(status_code=403, detail="Consent required before scanning.")
+    enforce_scan_limit(http_request.state.account_id)
+    import time as _time
+    now = _time.time()
+
+    profile_dict = profile_row.to_dict()
+
+    log_action(db, action="scan_started", resource_type="scan",
+               details=json.dumps({"mode": get_demo_mode().value}))
+
+    # Run scan engine
+    scan_result = await run_scan(profile_dict, scan_id=f"scan_{int(now)}")
+    for source in scan_result.source_results:
+        _last_connector_states[source.connector_id] = "failing" if source.status.value in ("failed", "skipped") else (
+            "cached" if source.cached else "sandbox" if get_demo_mode() == DemoMode.SANDBOX else "configured")
+    for source in scan_result.source_results:
+        log_action(db, "connector_called", resource_type="scan", resource_id=scan_result.scan_id,
+                   source=source.connector_name,
+                   details=json.dumps({"status": source.status.value, "timestamp": datetime.utcnow().isoformat()}))
+
+    # Persist new findings from live/hybrid sources
+    scan_number = db.query(ScanRecord).count() + 1
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+    new_finding_count = 0
+    seen_scan_urls = set()
+
+    # Load dismissed URLs to filter out
+    dismissed_urls = {d.canonical_url for d in db.query(DismissedResult).all()}
+
+    for rf in scan_result.findings:
+        from backend.classifier import classify
+        # De-duplicate: skip if a finding with the same title + source already exists
+        from urllib.parse import urlparse
+        canonical = ""
+        if rf.url:
+            parsed = urlparse(rf.url)
+            canonical = f"{parsed.scheme}://{parsed.netloc}{parsed.path}".rstrip("/").lower()
+
+        if canonical and canonical in dismissed_urls:
+            continue
+        if canonical and canonical in seen_scan_urls:
+            continue
+        if canonical:
+            seen_scan_urls.add(canonical)
+
+        existing = db.query(Finding).filter(Finding.url == rf.url).first() if rf.url else None
+        if existing is None:
+            existing = db.query(Finding).filter(Finding.title == rf.title,
+                                                Finding.source == rf.source).first()
+
+        if not existing:
+            classification = classify(" ".join((rf.title, rf.snippet, rf.masked_value)), profile_dict.get("fullName", ""))
+            new_finding = Finding(
+                title=rf.title,
+                source=rf.source,
+                category=rf.category,
+                severity=rf.severity if rf.raw_data.get("curated") else classification.severity,
+                date_found=now_str[:10],
+                recommended_action=rf.recommended_action,
+                masked_value=rf.masked_value,
+                status=rf.status,
+                confidence=rf.confidence,
+                url=rf.url,
+                snippet=rf.snippet,
+                matched_fields_json=json.dumps(rf.matched_fields),
+                connector_id=scan_result.scan_id,
+                is_cached=getattr(rf, '_cached', False),
+                classification_reason=classification.reason,
+                classification_confidence=classification.confidence,
+            )
+            db.add(new_finding)
+            new_finding_count += 1
+
+    # Save scan record
+    source_details = [
+        {
+            "id": sp.connector_id,
+            "name": sp.connector_name,
+            "status": sp.status.value if hasattr(sp.status, 'value') else sp.status,
+            "findings": sp.findings_count,
+            "cached": sp.cached,
+            "error": sp.error,
+            "durationMs": sp.duration_ms,
+            "quotaReached": sp.quota_reached,
+            "usedCache": sp.used_cache,
+        }
+        for sp in scan_result.source_results
+    ]
+
+    record = ScanRecord(
+        scan_label=f"Scan {scan_number}",
+        date=now_str,
+        status="Completed" if scan_result.sources_live + scan_result.sources_cached else "Failed",
+        findings_count=db.query(Finding).count() + new_finding_count,
+        sources_count=scan_result.total_sources,
+        error_message=None if scan_result.sources_live + scan_result.sources_cached else "All sources failed or were skipped.",
+        mode=scan_result.mode,
+        sources_live=scan_result.sources_live,
+        sources_cached=scan_result.sources_cached,
+        sources_skipped=scan_result.sources_skipped,
+        duration_ms=scan_result.duration_ms,
+        source_details_json=json.dumps(source_details),
+    )
+    db.add(record)
+    db.commit()
+    db.refresh(record)
+
+    log_action(db, action="scan_completed", resource_type="scan",
+               resource_id=record.scan_label,
+               details=json.dumps({
+                   "mode": scan_result.mode,
+                   "findings": scan_result.total_findings,
+                   "sources_live": scan_result.sources_live,
+                   "sources_cached": scan_result.sources_cached,
+                   "duration_ms": scan_result.duration_ms,
+               }))
+
+    new_score = calculate_exposure_score(db)
+
+    return {
+        "scan": record.to_dict(),
+        "newFindings": new_finding_count,
+        "exposureScore": new_score,
+        "sourceDetails": source_details,
+    }
+
+
+@app.get("/api/health/connectors")
+def connector_health_check():
+    """Report configuration and the last observed scan result without inventing success."""
+    from backend.connectors import get_all_connectors
+    from backend.connectors.sandbox import SOURCES, SandboxConnector, sandbox_base_url
+    mode = get_demo_mode()
+    sandbox_reachable = False
+    if mode == DemoMode.SANDBOX:
+        try:
+            import httpx
+            response = httpx.get(f"{sandbox_base_url()}/api/personas", timeout=0.7)
+            sandbox_reachable = response.status_code == 200
+        except (ValueError, OSError, httpx.HTTPError):
+            sandbox_reachable = False
+
+    statuses = []
+    connectors = ([SandboxConnector(source) for source in SOURCES] if mode == DemoMode.SANDBOX
+                  else [c for c in get_all_connectors() if mode == DemoMode.CACHED or c.id != "cached_demo"])
+    for c in connectors:
+        available = sandbox_reachable if mode == DemoMode.SANDBOX else c.is_available()
+        if mode == DemoMode.CACHED:
+            effective = "cached"
+        elif mode == DemoMode.SANDBOX:
+            effective = _last_connector_states.get(c.id, "sandbox") if sandbox_reachable else "failing"
+        elif not available:
+            effective = "unconfigured"
+        else:
+            effective = _last_connector_states.get(c.id, "configured")
+
+        statuses.append({
+            "id": c.id,
+            "name": c.name,
+            "available": available,
+            "effective": effective,
+        })
+
+    return {
+        "mode": mode.value,
+        "connectors": statuses,
+    }
+
+
+@app.post("/api/findings/{finding_id}/confirm")
+def confirm_finding(
+    finding_id: int,
+    payload: FindingConfirmation,
+    db: Session = Depends(get_db),
+):
+    """
+    Confirm or dismiss a needs_confirmation finding.
+    'Yes' -> status becomes 'Open' (counts toward score).
+    'No'  -> hidden and URL remembered so it doesn't return.
+    """
+    from backend.audit_log import log_action
+
+    finding = db.query(Finding).filter(Finding.id == finding_id).first()
+    if not finding:
+        raise HTTPException(status_code=404, detail="Finding not found.")
+
+    if finding.status != "needs_confirmation":
+        raise HTTPException(status_code=409, detail="Finding does not need confirmation.")
+    if payload.decision not in ("yes", "no", "not_sure"):
+        raise HTTPException(status_code=422, detail="Use yes, no, or not_sure.")
+    if payload.decision == "yes":
+        finding.status = "Open"
+        log_action(db, action="finding_confirmed", resource_type="finding",
+                   resource_id=str(finding_id), details='{"decision": "yes"}')
+    elif payload.decision == "no":
+        # Dismiss: mark as resolved and remember the URL
+        finding.status = "Resolved"
+        if finding.url:
+            from urllib.parse import urlparse
+            parsed = urlparse(finding.url)
+            canonical = f"{parsed.scheme}://{parsed.netloc}{parsed.path}".rstrip("/").lower()
+            existing = db.query(DismissedResult).filter(DismissedResult.canonical_url == canonical).first()
+            if not existing:
+                db.add(DismissedResult(canonical_url=canonical))
+
+        log_action(db, action="finding_dismissed", resource_type="finding",
+                   resource_id=str(finding_id), details='{"decision": "no"}')
+    else:
+        log_action(db, action="finding_confirmation_deferred", resource_type="finding",
+                   resource_id=str(finding_id), details='{"decision": "not_sure"}')
+
+    db.commit()
+    db.refresh(finding)
+
+    new_score = calculate_exposure_score(db)
+    return {
+        "finding": finding.to_dict(),
+        "exposureScore": new_score,
+    }
+
+
+@app.get("/api/audit-log")
+def get_audit_log(limit: int = 50, db: Session = Depends(get_db)):
+    """Return recent audit log entries (most recent first)."""
+    from backend.audit_log import AuditLog
+    entries = db.query(AuditLog).order_by(AuditLog.id.desc()).limit(limit).all()
+    return [
+        {
+            "id": e.id,
+            "timestamp": e.timestamp.isoformat() if e.timestamp else None,
+            "action": e.action,
+            "actor": e.actor,
+            "resourceType": e.resource_type,
+            "resourceId": e.resource_id,
+            "details": e.details,
+            "source": e.source,
+        }
+        for e in entries
+    ]
+
+
+@app.post("/api/user/data/delete")
+def delete_my_data(request: Request, db: Session = Depends(get_db)):
+    """Erase this account's data and retain one audit tombstone."""
+    from backend.audit_log import AuditLog
+    from backend.connectors.name_search import _cache
+    for model in (DemoOutboxMessage, DismissedResult, Alert, RemediationAction,
+                  ScanRecord, Finding, UserProfile):
+        db.query(model).delete(synchronize_session=False)
+    db.query(AuditLog).delete(synchronize_session=False)
+    db.add(AuditLog(action="data_deleted", resource_type="profile", details='{"scope": "all user data"}'))
+    db.commit()
+    _cache.clear()
+    for path in TEMP_UPLOAD_DIR.glob("*"):
+        if path.is_file():
+            path.unlink()
+    auth_db = SessionLocal()
+    try:
+        auth_db.query(Account).filter(Account.id == request.state.account_id).delete(synchronize_session=False)
+        auth_db.commit()
+    finally:
+        auth_db.close()
+    return {"deleted": True}

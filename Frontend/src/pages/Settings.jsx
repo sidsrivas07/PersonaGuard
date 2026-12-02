@@ -1,17 +1,130 @@
 import { useState } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { Server, ShieldCheck, Zap } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import ThemeToggle from '../components/ThemeToggle';
+import { apiFetch as fetch } from '../services/api';
 
 export default function Settings() {
-  const { settings, setSettings, resetDemo } = useApp();
-  const [confirming, setConfirming] = useState(false);
-  const [resetDone, setResetDone] = useState(false);
+  const { settings, setSettings, logout, demoMode, setDemoMode, connectorHealth } = useApp();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [auditEntries, setAuditEntries] = useState([]);
+  const [deleteMessage, setDeleteMessage] = useState('');
 
-  const doReset = () => { resetDemo(); setConfirming(false); setResetDone(true); setTimeout(() => setResetDone(false), 3000); };
+  const deleteData = async () => {
+    const res = await fetch('/api/user/data/delete', { method: 'POST' });
+    if (!res.ok) { setDeleteMessage('Could not delete server data.'); return; }
+    Object.keys(localStorage).filter((key) => key.startsWith('pg_')).forEach((key) => localStorage.removeItem(key));
+    localStorage.setItem('pg_deleted', 'true');
+    setDeleteMessage('Data deleted. Register a new account to continue.');
+    setConfirmDelete(false);
+    logout();
+  };
 
   return (
     <div className="stack">
+      <div className="card stack">
+        <div className="row between wrap">
+          <div className="row gap">
+            <Zap size={18} style={{ color: 'var(--accent)' }} />
+            <h3>Demo & Connector Mode</h3>
+          </div>
+          <span className="badge badge-confirmed" style={{ textTransform: 'uppercase' }}>
+            Current: {demoMode}
+          </span>
+        </div>
+        <p className="muted small">
+          Control how connectors execute audit scans during live lab demonstrations.
+        </p>
+
+        <div className="grid-2" style={{ gap: '12px' }}>
+          {[
+            {
+              id: 'sandbox',
+              title: 'Sandbox web',
+              desc: 'Scan only the local fake web at localhost:9000. Failed sources show their reason.',
+            },
+            {
+              id: 'hybrid',
+              title: 'Hybrid (Recommended)',
+              desc: 'Executes real live connectors where API keys exist in .env; automatically falls back to curated cached data if a source is unavailable or rate-limited.',
+            },
+            {
+              id: 'live',
+              title: 'Live Only',
+              desc: 'Strictly queries live third-party APIs. Sources without valid credentials will be skipped gracefully with explicit reason.',
+            },
+            {
+              id: 'cached',
+              title: 'Cached Only (Offline)',
+              desc: '100% offline capability. Uses curated seed data ensuring the lab demo never fails even without Wi-Fi or API keys.',
+            },
+          ].map((modeOption) => (
+            <label
+              key={modeOption.id}
+              className={`card ${demoMode === modeOption.id ? 'is-selected' : ''}`}
+              style={{
+                cursor: 'pointer',
+                border: demoMode === modeOption.id ? '2px solid var(--accent)' : '1px solid var(--border)',
+                background: demoMode === modeOption.id ? 'var(--surface-2)' : 'var(--surface)',
+                padding: '14px',
+              }}
+            >
+              <div className="row gap" style={{ alignItems: 'flex-start' }}>
+                <input
+                  type="radio"
+                  name="demoMode"
+                  value={modeOption.id}
+                  checked={demoMode === modeOption.id}
+                  onChange={() => setDemoMode(modeOption.id)}
+                  style={{ marginTop: '3px' }}
+                />
+                <div>
+                  <strong>{modeOption.title}</strong>
+                  <p className="muted small" style={{ marginTop: '4px' }}>
+                    {modeOption.desc}
+                  </p>
+                </div>
+              </div>
+            </label>
+          ))}
+        </div>
+
+        {connectorHealth && connectorHealth.length > 0 && (
+          <div className="stack" style={{ marginTop: '8px' }}>
+            <h4>Connector Availability Status</h4>
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Connector</th>
+                    <th>Available</th>
+                    <th>Effective Mode</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {connectorHealth.map((c) => (
+                    <tr key={c.id}>
+                      <td><strong>{c.name}</strong></td>
+                      <td>
+                        <span className={`badge ${c.available ? 'badge-resolved' : 'badge-open'}`}>
+                          {c.available ? 'Yes' : 'No'}
+                        </span>
+                      </td>
+                      <td>
+                        <span className="badge badge-low" style={{ textTransform: 'capitalize' }}>
+                          {c.effective}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+        {connectorHealth.length === 0 && <p className="muted">Connector status unavailable. Check the backend.</p>}
+      </div>
+
       <div className="card stack">
         <h3>Appearance</h3>
         <ThemeToggle showLabels />
@@ -31,22 +144,28 @@ export default function Settings() {
       <div className="card stack">
         <h3>Consent and privacy</h3>
         <p>PersonaGuard is designed for self-audit. You should only enter your own details, and scans should only use sources that permit access.</p>
-        <p className="muted">In this demo, consent is a toggle stored in your browser. A full version would keep a consent log on a server, which does not exist yet.</p>
+        <p className="muted">Consent changes are recorded by the local backend.</p>
       </div>
 
       <div className="card stack">
         <h3>Data retention</h3>
-        <p>All demonstration data is kept in your browser's local storage on this device. Nothing is sent to a server. The reference photo is held in memory only and is gone when you refresh.</p>
-        <p className="muted">Account deletion and server-side data erasure are planned for the future backend and are not available in this version.</p>
+        <p>Profile and findings are stored in the local backend database. The reference photo is held in browser memory for the session.</p>
+        {deleteMessage && <p role="status">{deleteMessage}</p>}
+        {!confirmDelete ? <button className="btn" onClick={() => setConfirmDelete(true)}>Delete my data</button>
+          : <div className="row gap wrap"><span>Delete your local profile, findings, scans, drafts and outbox?</span>
+            <button className="btn primary" onClick={deleteData}>Yes, delete my data</button>
+            <button className="btn" onClick={() => setConfirmDelete(false)}>Cancel</button></div>}
+      </div>
+
+      <div className="card stack">
+        <h3>Audit log</h3>
+        <button className="btn" onClick={async () => { const r = await fetch('/api/audit-log'); if (r.ok) setAuditEntries(await r.json()); }}>Load audit log</button>
+        <ul>{auditEntries.map((entry) => <li key={entry.id}>{entry.timestamp} · {entry.action} {entry.source || ''}</li>)}</ul>
       </div>
 
       <div className="card stack">
         <h3>Reset demonstration data</h3>
-        <p className="muted">Restores the sample findings, actions, alerts, scans, profile and preferences.</p>
-        {resetDone && <div className="notice success">Demonstration data was reset.</div>}
-        {!confirming
-          ? <button className="btn" onClick={() => setConfirming(true)}><RotateCcw size={14} />Reset demonstration data</button>
-          : <div className="row gap"><span>Reset everything?</span><button className="btn primary" onClick={doReset}>Yes, reset</button><button className="btn" onClick={() => setConfirming(false)}>Cancel</button></div>}
+        <p className="muted">From the project directory, run <code>python -m backend.seed_team --reset</code> to restore the three fake demo accounts to the cached 68 / 27 baseline.</p>
       </div>
     </div>
   );

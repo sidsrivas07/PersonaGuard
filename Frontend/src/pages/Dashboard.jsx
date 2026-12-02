@@ -27,6 +27,7 @@ export default function Dashboard() {
     profile, findings, openFindings, exposureScore,
     severityCounts, trendData, setPage, runScan, setFindingStatus,
     scanState, setScanState,
+    demoMode, latestScanMetadata, connectorHealth,
   } = useApp();
 
   const [selectedId, setSelectedId] = useState(null);
@@ -46,8 +47,10 @@ export default function Dashboard() {
     ? `${attentionCount} item${attentionCount !== 1 ? 's' : ''} need your attention`
     : 'Your footprint looks clean — keep it that way.';
 
+  const sourceLabel = demoMode === 'sandbox' ? 'Sandbox web' : latestScanMetadata?.sourcesLive > 0 && demoMode !== 'cached' ? 'Live results' : 'Demo data';
   const startScan = () => {
-    runScan();
+    if (!profile.consentGiven) setPage('identity');
+    else runScan();
   };
 
   // One-click resolve: marks finding as Resolved and lets the score recompute
@@ -59,7 +62,7 @@ export default function Dashboard() {
     <div className="stack">
       {/* ── Demo Banner (thin, dismissible) ─────────────────────────── */}
       <DemoNotice>
-        Demo data &mdash; {exposureScore}/100 &middot; {findings.length} findings &middot; {critical} critical &middot; {SOURCES.length} sources
+        {sourceLabel} &mdash; {exposureScore}/100 &middot; {findings.length} findings &middot; {critical} critical &middot; {demoMode === 'sandbox' ? connectorHealth.length : latestScanMetadata?.sources || SOURCES.length} sources configured
       </DemoNotice>
 
       {/* ── Page Header ─────────────────────────────────────────────── */}
@@ -67,6 +70,7 @@ export default function Dashboard() {
         <div>
           <h2>Welcome back, {profile.fullName.split(' ')[0]}</h2>
           <p className="muted" style={{ marginTop: 2 }}>{subtitle}</p>
+          <span className="badge badge-low">{sourceLabel}</span>
         </div>
         <button
           className="btn primary"

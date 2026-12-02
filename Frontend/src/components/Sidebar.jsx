@@ -1,4 +1,4 @@
-import { LayoutDashboard, User, Radar, ListChecks, ShieldCheck, Bell, FileText, Settings } from 'lucide-react';
+import { LayoutDashboard, User, Radar, ListChecks, ShieldCheck, Bell, FileText, Settings, Mail } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
 export const NAV_ITEMS = [
@@ -7,6 +7,7 @@ export const NAV_ITEMS = [
   { key: 'scans',       label: 'Scans',        icon: Radar },
   { key: 'findings',    label: 'Findings',     icon: ListChecks },
   { key: 'remediation', label: 'Remediation',  icon: ShieldCheck },
+  { key: 'outbox',      label: 'Demo Outbox',  icon: Mail },
   { key: 'alerts',      label: 'Alerts',       icon: Bell },
   { key: 'reports',     label: 'Reports',      icon: FileText },
   { key: 'settings',    label: 'Settings',     icon: Settings },
@@ -54,11 +55,11 @@ export default function Sidebar({ open, onNavigate }) {
         </div>
         {profile.consentGiven && (
           <div className="muted small" style={{ marginTop: 4 }}>
-            Granted {profile.consentDate} &middot; Simulated
+            Granted {profile.consentDate}
           </div>
         )}
         <div className="muted small" style={{ marginTop: 2 }}>
-          No data leaves your browser.
+          Profile data is stored in the local backend.
         </div>
       </div>
     </nav>

@@ -13,6 +13,7 @@ internally.  Those embeddings are carried inside
 """
 
 import logging
+from pathlib import Path
 from typing import List, Optional
 
 import numpy as np
@@ -73,8 +74,12 @@ class FaceDetector:
                 self.config.model_name,
             )
 
+            local_root = Path(__file__).resolve().parent.parent / ".insightface_models"
+            root_path = str(local_root) if (local_root / "models" / self.config.model_name).exists() else "~/.insightface"
+
             self._app = FaceAnalysis(
                 name=self.config.model_name,
+                root=root_path,
                 # Only load the two modules we actually need.
                 allowed_modules=["detection", "recognition"],
                 providers=self.config.providers,
