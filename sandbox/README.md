@@ -14,4 +14,19 @@ The user supplied 36 photos across the Shah Rukh Khan, Ranbir Kapoor, and Amitab
 
 `gallery_manifest.json` records each photo's source, displayed subject, resolution, detected face count, and role. It is metadata only. The backend uses only the ten curated single-person portraits for sandbox matching. Group scenes, including the existing Shah Rukh Khan group photos, remain visible in `/gallery` but are excluded from matching. Each image has a local `/gallery/item/...` page and a caption. All image bytes are under gitignored `sandbox/gallery/`; they are **local testing photos only** and are never sent to a third-party face API or LLM. Do not commit or redistribute them.
 
+## Sandbox web design
+
+The landing page `/` links to every mock site, the five fake text personas, the gallery, and all four failure endpoints. Every HTML page carries a persistent fake-data banner and uses only the local `/style.css` and local images. There are no external fonts, scripts, CDNs, or photo URLs. The navigation bar works at laptop and phone widths; on small screens it scrolls horizontally.
+
+| Site | Look | CSS tokens (`--bg`, `--accent`) |
+| --- | --- | --- |
+| Social | Blue and white profile card with text avatar, bio, links | `#eaf1f9`, `#175fa8` |
+| Directory | Grey/teal filters and listing table | `#edf4f2`, `#147469` |
+| News/blog | Warm off-white serif article | `#f6f1e9`, `#a14d2f` |
+| Forum/paste | Dark paste panel and monospace text | `#10191c`, `#61d9b5` |
+| Breach API docs | Navy code panels and JSON example | `#0d182a`, `#79b8ff` |
+| Gallery | Neutral photo grid and detail pages | `#f4f2ef`, `#a9533a` |
+
+The connector does not use CSS selectors. It consumes `/api/index` JSON fields and checks that the indexed title remains literal visible text in each mock HTML page. Styling changed the surrounding markup, while the indexed titles, body text, URLs, obfuscated emails, phone formats, and failure endpoints remain intact. `/api/breach?email=...` still returns raw JSON; `/breach` is a human-readable local documentation page.
+
 The unchanged InsightFace cosine threshold is **0.45**. The local measurements are in `similarity_results.json`: seven distinct same-person portrait comparisons scored from **0.4818 to 0.7928**; thirty cross-person comparisons scored from **-0.0599 to 0.1272**. Same-file scores of 1.0 are listed separately and do not count as evidence of accuracy. There is no second single-person Shah Rukh Khan portrait in the supplied set, so this fixture currently has only a reference and cross-person decoys. These measurements are for this photo set, not a general accuracy claim.
