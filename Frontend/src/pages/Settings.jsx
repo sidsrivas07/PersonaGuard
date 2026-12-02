@@ -159,8 +159,18 @@ export default function Settings() {
 
       <div className="card stack">
         <h3>Audit log</h3>
-        <button className="btn" onClick={async () => { const r = await fetch('/api/audit-log'); if (r.ok) setAuditEntries(await r.json()); }}>Load audit log</button>
-        <ul>{auditEntries.map((entry) => <li key={entry.id}>{entry.timestamp} · {entry.action} {entry.source || ''}</li>)}</ul>
+        <button className="btn" onClick={async () => {
+          try {
+            const r = await fetch('/api/audit-log');
+            if (!r.ok) throw new Error('Could not load audit log.');
+            setAuditEntries(await r.json());
+          } catch (err) {
+            setDeleteMessage(err.message || 'Could not load audit log.');
+          }
+        }}>Load audit log</button>
+        {auditEntries.length === 0
+          ? <p className="muted small">No audit entries loaded yet.</p>
+          : <ul>{auditEntries.map((entry) => <li key={entry.id}>{entry.timestamp} · {entry.action} {entry.source || ''}</li>)}</ul>}
       </div>
 
       <div className="card stack">

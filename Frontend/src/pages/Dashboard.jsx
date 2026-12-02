@@ -68,7 +68,7 @@ export default function Dashboard() {
       {/* ── Page Header ─────────────────────────────────────────────── */}
       <div className="dash-header row between wrap">
         <div>
-          <h2>Welcome back, {profile.fullName.split(' ')[0]}</h2>
+          <h2>Welcome back, {(profile.fullName || 'User').split(' ')[0]}</h2>
           <p className="muted" style={{ marginTop: 2 }}>{subtitle}</p>
           <span className="badge badge-low">{sourceLabel}</span>
         </div>

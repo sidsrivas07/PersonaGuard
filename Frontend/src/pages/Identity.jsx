@@ -90,7 +90,7 @@ export default function Identity() {
         <div className="grid-2">
           {HANDLES.map(([key, label]) => (
             <label className="field" key={key}><span>{label}</span>
-              <input disabled={!editing} value={editing ? draft.handles[key] : profile.handles[key]} onChange={(e) => changeHandle(key, e.target.value)} />
+              <input disabled={!editing} value={(editing ? draft.handles?.[key] : profile.handles?.[key]) || ''} onChange={(e) => changeHandle(key, e.target.value)} />
             </label>
           ))}
         </div>

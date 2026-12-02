@@ -89,7 +89,7 @@ export default function Remediation() {
 
             {openId === a.id && (
               <div className="steps">
-                <ol>{a.steps.map((s) => <li key={s}>{s}</li>)}</ol>
+                <ol>{(a.steps || []).map((s, idx) => <li key={idx}>{s}</li>)}</ol>
                 {a.template && (
                   <>
                     <pre className="template" tabIndex={0} aria-label="Takedown request template">
