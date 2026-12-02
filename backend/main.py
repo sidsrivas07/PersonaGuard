@@ -103,20 +103,24 @@ def get_account_demo_mode(db: Optional[Session]) -> DemoMode:
 
 def candidate_dir(mode: Optional[DemoMode] = None):
     active_mode = mode or get_demo_mode()
-    return BASE_DIR / "sandbox" / "gallery" / "candidates" if active_mode == DemoMode.SANDBOX else CANDIDATES_DIR
+    return BASE_DIR / "sandbox" / "gallery" if active_mode == DemoMode.SANDBOX else CANDIDATES_DIR
 
 
 def candidate_files(mode: DemoMode):
     directory = candidate_dir(mode)
     if not directory.exists():
         return []
-    allowed = None
     if mode == DemoMode.SANDBOX:
-        from sandbox.fixtures import matchable_gallery_names
-        allowed = matchable_gallery_names()
+        from sandbox.fixtures import matchable_gallery_paths
+        return [path for relative in sorted(matchable_gallery_paths())
+                if (path := directory / relative).is_file()
+                and path.suffix.lower() in (".png", ".jpg", ".jpeg")]
     return [p for p in sorted(directory.iterdir()) if p.is_file()
-            and p.suffix.lower() in (".png", ".jpg", ".jpeg")
-            and (allowed is None or p.name in allowed)]
+            and p.suffix.lower() in (".png", ".jpg", ".jpeg")]
+
+
+def candidate_name(path: Path, mode: DemoMode) -> str:
+    return path.relative_to(candidate_dir(mode)).as_posix()
 
 # Shared InsightFace Computer Vision models
 cv_config = FaceMatchConfig(similarity_threshold=0.45)
@@ -647,22 +651,25 @@ async def detect_face(file: UploadFile = File(...), consent_given: bool = Form(F
 def list_candidates(db: Session = Depends(get_db)):
     """List all candidate images available in the candidate pool."""
     candidates = []
-    for idx, img_file in enumerate(candidate_files(get_account_demo_mode(db)), 1):
+    mode = get_account_demo_mode(db)
+    for idx, img_file in enumerate(candidate_files(mode), 1):
+        name = candidate_name(img_file, mode)
         candidates.append({
             "id": idx,
-            "filename": img_file.name,
+            "filename": name,
             "source": "Local gallery fixture",
-            "url": f"/api/candidates/image/{img_file.name}",
+            "url": f"/api/candidates/image/{name}",
         })
     return candidates
 
 
-@app.get("/api/candidates/image/{filename}")
+@app.get("/api/candidates/image/{filename:path}")
 def get_candidate_image(filename: str, db: Session = Depends(get_db)):
     """Serve a candidate image file for UI previews."""
-    directory = candidate_dir(get_account_demo_mode(db))
+    mode = get_account_demo_mode(db)
+    directory = candidate_dir(mode)
     file_path = directory / filename
-    if file_path.resolve().parent != directory.resolve() or file_path not in candidate_files(get_account_demo_mode(db)):
+    if file_path not in candidate_files(mode):
         raise HTTPException(status_code=404, detail="Candidate image not found.")
     return FileResponse(file_path)
 
@@ -704,7 +711,8 @@ async def match_face(
                 temp_ref_path = temp_ref.name
                 temp_ref.write(content)
 
-        candidate_paths = [str(f) for f in candidate_files(get_account_demo_mode(db))]
+        mode = get_account_demo_mode(db)
+        candidate_paths = [str(f) for f in candidate_files(mode)]
 
         if not candidate_paths:
             return {
@@ -723,7 +731,7 @@ async def match_face(
 
         matches_output = []
         for idx, match in enumerate(result.matches, 1):
-            filename = Path(match.candidate_image_path).name
+            filename = candidate_name(Path(match.candidate_image_path), mode)
             sim_score = match.similarity_score if match.similarity_score is not None else 0.0
             sim_pct = round(max(0.0, sim_score) * 100, 1)
 

@@ -10,8 +10,9 @@ def gallery_images():
     return json.loads(manifest.read_text())["images"]
 
 
-def matchable_gallery_names():
-    return {Path(item["file"]).name for item in gallery_images() if item["role"] == "portrait"}
+def matchable_gallery_paths():
+    """Manifest-allowlisted scan images, relative to sandbox/gallery."""
+    return {item["file"] for item in gallery_images() if item["role"] in ("portrait", "group")}
 
 PERSONAS = {
     "member1@example.invalid": {"name": "Demo Member One", "city": "Harbor City"},

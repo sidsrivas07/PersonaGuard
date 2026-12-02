@@ -16,7 +16,8 @@ from backend.connectors.sandbox import SOURCES, SandboxConnector
 from backend.database import Base, Finding, UserProfile, calculate_exposure_score
 from backend.classifier import classify
 from backend.main import (FindingConfirmation, FindingStatusUpdate, TakedownDraftRequest,
-                          confirm_finding, match_face, takedown_draft, update_finding_status)
+                          candidate_files, candidate_name, confirm_finding, get_candidate_image,
+                          match_face, takedown_draft, update_finding_status)
 from backend.config import DemoMode, set_demo_mode
 from backend.audit_log import AuditLog  # register audit table
 
@@ -121,10 +122,10 @@ def test_consented_local_face_fixture(monkeypatch, tmp_path):
 def test_gallery_true_matches_and_cross_person_decoys():
     """Run local InsightFace on every curated portrait; threshold is not tuned by this test."""
     from face_matching import FaceMatchConfig, FaceMatchPipeline
-    from sandbox.fixtures import matchable_gallery_names
+    from sandbox.fixtures import gallery_images
 
     root = Path(__file__).parent.parent / "sandbox/gallery"
-    all_candidates = [root / "candidates" / name for name in sorted(matchable_gallery_names())]
+    all_candidates = [root / item["file"] for item in gallery_images() if item["role"] == "portrait"]
     assert len(all_candidates) == 10
     assert all(path.is_file() for path in all_candidates)
     expected = ALL_EXPECTATIONS["face_gallery"]
@@ -139,3 +140,23 @@ def test_gallery_true_matches_and_cross_person_decoys():
                 assert match.is_match, (subject, filename, match.similarity_score)
             elif filename != Path(spec["reference"]).name:
                 assert not match.is_match, (subject, filename, match.similarity_score)
+
+
+@pytest.mark.skipif(not (Path(__file__).parent.parent / "sandbox/gallery/groups/ranbir_unknown-2.jpg").exists(),
+                    reason="Local gallery photos are gitignored")
+def test_group_photos_are_scan_candidates(monkeypatch):
+    from fastapi import HTTPException
+    from sandbox.fixtures import gallery_images
+
+    root = Path(__file__).parent.parent / "sandbox/gallery"
+    expected = {item["file"] for item in gallery_images() if item["role"] in ("portrait", "group")}
+    paths = candidate_files(DemoMode.SANDBOX)
+    assert {candidate_name(path, DemoMode.SANDBOX) for path in paths} == expected
+    assert len(paths) == 35
+
+    monkeypatch.setattr("backend.main.get_account_demo_mode", lambda db: DemoMode.SANDBOX)
+    response = get_candidate_image("groups/ranbir_unknown-2.jpg", None)
+    assert response.path == str(root / "groups/ranbir_unknown-2.jpg")
+    with pytest.raises(HTTPException) as exc:
+        get_candidate_image("../reference.jpg", None)
+    assert exc.value.status_code == 404

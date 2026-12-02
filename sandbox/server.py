@@ -147,8 +147,8 @@ class Handler(BaseHTTPRequestHandler):
                      f"<small>{escape(item['role'])} · {item['face_count']} detected face(s)</small></span></a>"
                      for item in gallery_images()]
             body = ("<section class='article-head'><span class='eyebrow'>Local photo fixtures</span>"
-                    "<h1>Gallery</h1><p>Portraits are single-person match candidates. Group scenes are "
-                    "shown for context and excluded from matching. Every result still needs manual confirmation.</p>"
+                    "<h1>Gallery</h1><p>Portraits and group scenes are local match candidates. "
+                    "For group scenes, the scan compares every detected face. Every result still needs manual confirmation.</p>"
                     "</section><div class='photo-grid'>" + "".join(items) + "</div>")
             self.send(200, page_shell("Gallery", "gallery", body))
             return
