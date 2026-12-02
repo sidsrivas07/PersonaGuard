@@ -48,7 +48,8 @@ def test_takedown_draft_followup_and_outbox(db):
     draft = takedown_draft(1, TakedownDraftRequest(recipient="owner@example.com"), db)
     assert "https://example.com/listing" in draft["body"]
     assert "42 Elm St" in draft["body"]
-    assert "Please review it and remove" in draft["body"]
+    assert "DPDP Act 2023" in draft["body"]
+    assert "Article 17" in draft["body"]
     action = request_takedown(TakedownRequest(findingId=1, recipient=draft["recipient"],
                                               subject=draft["subject"], body=draft["body"]), db)
     assert action["status"] == "Requested"
