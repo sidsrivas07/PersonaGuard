@@ -23,6 +23,26 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         query = parse_qs(parsed.query)
         email = query.get("email", [""])[0].lower()
+        if parsed.path == "/":
+            links = "".join(
+                f"<li><a href='/{escape(p['kind'])}/{escape(p['id'])}'>{escape(p['title'])}</a> "
+                f"<small>({escape(p['kind'])}, {escape(p['email'])})</small></li>"
+                for p in PAGES
+            )
+            self.send(
+                200,
+                "<!doctype html><html><title>PersonaGuard Sandbox Fake Web</title><body>"
+                "<h1>PersonaGuard Sandbox Fake Web (localhost:9000)</h1>"
+                "<p>Invented local pages and endpoints for testing PersonaGuard in <strong>Sandbox web</strong> mode.</p>"
+                "<h2>Endpoints</h2><ul>"
+                "<li><a href='/api/personas'>/api/personas</a></li>"
+                "<li><a href='/api/breach?email=member1@example.invalid'>/api/breach?email=member1@example.invalid</a></li>"
+                "<li><a href='/gallery'>/gallery</a> (local face fixtures)</li>"
+                "</ul>"
+                f"<h2>Mock Pages</h2><ul>{links}</ul>"
+                "</body></html>",
+            )
+            return
         if parsed.path == "/api/index":
             source = query.get("source", [""])[0]
             pages = [{**p, "url": f"http://localhost:9000/{p['kind']}/{p['id']}"}
