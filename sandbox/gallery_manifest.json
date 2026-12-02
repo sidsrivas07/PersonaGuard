@@ -1,0 +1,473 @@
+{
+  "notice": "User-provided local photo fixtures; images are gitignored and never sent to third parties.",
+  "images": [
+    {
+      "file": "reference.jpg",
+      "source_folder": "Shah Rukh Khan",
+      "source_file": "Shah_Rukh_Khan_500x500.jpg",
+      "subject": "Shah Rukh Khan",
+      "role": "reference",
+      "face_count": 1,
+      "resolution": [
+        500,
+        500
+      ],
+      "caption": "User-provided local reference portrait."
+    },
+    {
+      "file": "candidates/images-10.jpeg",
+      "source_folder": "Shah Rukh Khan",
+      "source_file": "images-10.jpeg",
+      "subject": "Shah Rukh Khan",
+      "role": "group",
+      "face_count": 9,
+      "resolution": [
+        335,
+        597
+      ],
+      "caption": "Group scene shown for context; excluded from single-person matching."
+    },
+    {
+      "file": "candidates/images-11.jpeg",
+      "source_folder": "Shah Rukh Khan",
+      "source_file": "images-11.jpeg",
+      "subject": "Shah Rukh Khan",
+      "role": "group",
+      "face_count": 9,
+      "resolution": [
+        495,
+        620
+      ],
+      "caption": "Group scene shown for context; excluded from single-person matching."
+    },
+    {
+      "file": "candidates/images-2.jpeg",
+      "source_folder": "Shah Rukh Khan",
+      "source_file": "images-2.jpeg",
+      "subject": "Shah Rukh Khan",
+      "role": "group",
+      "face_count": 8,
+      "resolution": [
+        452,
+        678
+      ],
+      "caption": "Group scene shown for context; excluded from single-person matching."
+    },
+    {
+      "file": "candidates/images-3.jpeg",
+      "source_folder": "Shah Rukh Khan",
+      "source_file": "images-3.jpeg",
+      "subject": "Shah Rukh Khan",
+      "role": "group",
+      "face_count": 5,
+      "resolution": [
+        554,
+        554
+      ],
+      "caption": "Group scene shown for context; excluded from single-person matching."
+    },
+    {
+      "file": "candidates/images-4.jpeg",
+      "source_folder": "Shah Rukh Khan",
+      "source_file": "images-4.jpeg",
+      "subject": "Shah Rukh Khan",
+      "role": "group",
+      "face_count": 5,
+      "resolution": [
+        678,
+        452
+      ],
+      "caption": "Group scene shown for context; excluded from single-person matching."
+    },
+    {
+      "file": "candidates/images-5.jpeg",
+      "source_folder": "Shah Rukh Khan",
+      "source_file": "images-5.jpeg",
+      "subject": "Shah Rukh Khan",
+      "role": "group",
+      "face_count": 2,
+      "resolution": [
+        365,
+        547
+      ],
+      "caption": "Group scene shown for context; excluded from single-person matching."
+    },
+    {
+      "file": "candidates/images-6.jpeg",
+      "source_folder": "Shah Rukh Khan",
+      "source_file": "images-6.jpeg",
+      "subject": "Shah Rukh Khan",
+      "role": "group",
+      "face_count": 7,
+      "resolution": [
+        706,
+        433
+      ],
+      "caption": "Group scene shown for context; excluded from single-person matching."
+    },
+    {
+      "file": "candidates/images-7.jpeg",
+      "source_folder": "Shah Rukh Khan",
+      "source_file": "images-7.jpeg",
+      "subject": "Shah Rukh Khan",
+      "role": "group",
+      "face_count": 6,
+      "resolution": [
+        700,
+        438
+      ],
+      "caption": "Group scene shown for context; excluded from single-person matching."
+    },
+    {
+      "file": "candidates/images-8.jpeg",
+      "source_folder": "Shah Rukh Khan",
+      "source_file": "images-8.jpeg",
+      "subject": "Shah Rukh Khan",
+      "role": "group",
+      "face_count": 7,
+      "resolution": [
+        553,
+        555
+      ],
+      "caption": "Group scene shown for context; excluded from single-person matching."
+    },
+    {
+      "file": "candidates/images-9.jpeg",
+      "source_folder": "Shah Rukh Khan",
+      "source_file": "images-9.jpeg",
+      "subject": "Shah Rukh Khan",
+      "role": "group",
+      "face_count": 12,
+      "resolution": [
+        638,
+        480
+      ],
+      "caption": "Group scene shown for context; excluded from single-person matching."
+    },
+    {
+      "file": "groups/ranbir_unknown-2.jpg",
+      "source_folder": "Ranbir Kapoor",
+      "source_file": "Unknown-2.jpg",
+      "subject": "Ranbir Kapoor",
+      "role": "group",
+      "face_count": 3,
+      "resolution": [
+        194,
+        259
+      ],
+      "caption": "Group scene shown for context; excluded from single-person matching."
+    },
+    {
+      "file": "groups/ranbir_unknown-3.jpg",
+      "source_folder": "Ranbir Kapoor",
+      "source_file": "Unknown-3.jpg",
+      "subject": "Ranbir Kapoor",
+      "role": "group",
+      "face_count": 5,
+      "resolution": [
+        246,
+        185
+      ],
+      "caption": "Group scene shown for context; excluded from single-person matching."
+    },
+    {
+      "file": "groups/ranbir_unknown-4.jpg",
+      "source_folder": "Ranbir Kapoor",
+      "source_file": "Unknown-4.jpg",
+      "subject": "Ranbir Kapoor",
+      "role": "group",
+      "face_count": 4,
+      "resolution": [
+        246,
+        185
+      ],
+      "caption": "Group scene shown for context; excluded from single-person matching."
+    },
+    {
+      "file": "candidates/ranbir_02.jpg",
+      "source_folder": "Ranbir Kapoor",
+      "source_file": "images-2.jpeg",
+      "subject": "Ranbir Kapoor",
+      "role": "portrait",
+      "face_count": 1,
+      "resolution": [
+        182,
+        276
+      ],
+      "caption": "Single-person portrait used for local comparison."
+    },
+    {
+      "file": "candidates/ranbir_03.jpg",
+      "source_folder": "Ranbir Kapoor",
+      "source_file": "images-3.jpeg",
+      "subject": "Ranbir Kapoor",
+      "role": "portrait",
+      "face_count": 1,
+      "resolution": [
+        248,
+        330
+      ],
+      "caption": "Single-person portrait used for local comparison."
+    },
+    {
+      "file": "candidates/ranbir_01.jpg",
+      "source_folder": "Ranbir Kapoor",
+      "source_file": "images-4.jpeg",
+      "subject": "Ranbir Kapoor",
+      "role": "portrait",
+      "face_count": 1,
+      "resolution": [
+        554,
+        554
+      ],
+      "caption": "Single-person portrait used for local comparison."
+    },
+    {
+      "file": "candidates/ranbir_04.jpg",
+      "source_folder": "Ranbir Kapoor",
+      "source_file": "images-5.jpeg",
+      "subject": "Ranbir Kapoor",
+      "role": "portrait",
+      "face_count": 1,
+      "resolution": [
+        618,
+        450
+      ],
+      "caption": "Single-person portrait used for local comparison."
+    },
+    {
+      "file": "groups/mixed_unknown-2.jpg",
+      "source_folder": "Amitabh and Shahid",
+      "source_file": "Unknown-2.jpg",
+      "subject": "Amitabh and Shahid collection",
+      "role": "group",
+      "face_count": 8,
+      "resolution": [
+        220,
+        229
+      ],
+      "caption": "Group scene shown for context; excluded from single-person matching."
+    },
+    {
+      "file": "groups/mixed_unknown-3.jpg",
+      "source_folder": "Amitabh and Shahid",
+      "source_file": "Unknown-3.jpg",
+      "subject": "Amitabh and Shahid collection",
+      "role": "group",
+      "face_count": 6,
+      "resolution": [
+        246,
+        138
+      ],
+      "caption": "Group scene shown for context; excluded from single-person matching."
+    },
+    {
+      "file": "groups/mixed_unknown-4.jpg",
+      "source_folder": "Amitabh and Shahid",
+      "source_file": "Unknown-4.jpg",
+      "subject": "Amitabh and Shahid collection",
+      "role": "group",
+      "face_count": 13,
+      "resolution": [
+        225,
+        225
+      ],
+      "caption": "Group scene shown for context; excluded from single-person matching."
+    },
+    {
+      "file": "groups/mixed_unknown-5.jpg",
+      "source_folder": "Amitabh and Shahid",
+      "source_file": "Unknown-5.jpg",
+      "subject": "Amitabh and Shahid collection",
+      "role": "group",
+      "face_count": 8,
+      "resolution": [
+        246,
+        197
+      ],
+      "caption": "Group scene shown for context; excluded from single-person matching."
+    },
+    {
+      "file": "groups/mixed_unknown-6.jpg",
+      "source_folder": "Amitabh and Shahid",
+      "source_file": "Unknown-6.jpg",
+      "subject": "Amitabh and Shahid collection",
+      "role": "group",
+      "face_count": 15,
+      "resolution": [
+        203,
+        248
+      ],
+      "caption": "Group scene shown for context; excluded from single-person matching."
+    },
+    {
+      "file": "candidates/amitabh_01.jpg",
+      "source_folder": "Amitabh and Shahid",
+      "source_file": "images-10.jpeg",
+      "subject": "Amitabh Bachchan",
+      "role": "portrait",
+      "face_count": 1,
+      "resolution": [
+        447,
+        447
+      ],
+      "caption": "Single-person portrait used for local comparison."
+    },
+    {
+      "file": "candidates/amitabh_02.jpg",
+      "source_folder": "Amitabh and Shahid",
+      "source_file": "images-11.jpeg",
+      "subject": "Amitabh Bachchan",
+      "role": "portrait",
+      "face_count": 1,
+      "resolution": [
+        274,
+        415
+      ],
+      "caption": "Single-person portrait used for local comparison."
+    },
+    {
+      "file": "candidates/amitabh_03.jpg",
+      "source_folder": "Amitabh and Shahid",
+      "source_file": "images-12.jpeg",
+      "subject": "Amitabh Bachchan",
+      "role": "portrait",
+      "face_count": 1,
+      "resolution": [
+        584,
+        525
+      ],
+      "caption": "Single-person portrait used for local comparison."
+    },
+    {
+      "file": "groups/mixed_images-13.jpg",
+      "source_folder": "Amitabh and Shahid",
+      "source_file": "images-13.jpeg",
+      "subject": "Amitabh and Shahid collection",
+      "role": "group",
+      "face_count": 4,
+      "resolution": [
+        496,
+        619
+      ],
+      "caption": "Group scene shown for context; excluded from single-person matching."
+    },
+    {
+      "file": "groups/mixed_images-14.jpg",
+      "source_folder": "Amitabh and Shahid",
+      "source_file": "images-14.jpeg",
+      "subject": "Amitabh and Shahid collection",
+      "role": "group",
+      "face_count": 8,
+      "resolution": [
+        678,
+        452
+      ],
+      "caption": "Group scene shown for context; excluded from single-person matching."
+    },
+    {
+      "file": "candidates/shahid_01.jpg",
+      "source_folder": "Amitabh and Shahid",
+      "source_file": "images-2.jpeg",
+      "subject": "Shahid Kapoor",
+      "role": "portrait",
+      "face_count": 1,
+      "resolution": [
+        466,
+        656
+      ],
+      "caption": "Single-person portrait used for local comparison."
+    },
+    {
+      "file": "candidates/shahid_02.jpg",
+      "source_folder": "Amitabh and Shahid",
+      "source_file": "images-3.jpeg",
+      "subject": "Shahid Kapoor",
+      "role": "portrait",
+      "face_count": 1,
+      "resolution": [
+        452,
+        678
+      ],
+      "caption": "Single-person portrait used for local comparison."
+    },
+    {
+      "file": "candidates/shahid_03.jpg",
+      "source_folder": "Amitabh and Shahid",
+      "source_file": "images-4.jpeg",
+      "subject": "Shahid Kapoor",
+      "role": "portrait",
+      "face_count": 1,
+      "resolution": [
+        329,
+        528
+      ],
+      "caption": "Single-person portrait used for local comparison."
+    },
+    {
+      "file": "groups/mixed_images-5.jpg",
+      "source_folder": "Amitabh and Shahid",
+      "source_file": "images-5.jpeg",
+      "subject": "Amitabh and Shahid collection",
+      "role": "group",
+      "face_count": 7,
+      "resolution": [
+        618,
+        450
+      ],
+      "caption": "Group scene shown for context; excluded from single-person matching."
+    },
+    {
+      "file": "groups/mixed_images-6.jpg",
+      "source_folder": "Amitabh and Shahid",
+      "source_file": "images-6.jpeg",
+      "subject": "Amitabh and Shahid collection",
+      "role": "group",
+      "face_count": 4,
+      "resolution": [
+        399,
+        501
+      ],
+      "caption": "Group scene shown for context; excluded from single-person matching."
+    },
+    {
+      "file": "groups/mixed_images-7.jpg",
+      "source_folder": "Amitabh and Shahid",
+      "source_file": "images-7.jpeg",
+      "subject": "Amitabh and Shahid collection",
+      "role": "group",
+      "face_count": 7,
+      "resolution": [
+        400,
+        267
+      ],
+      "caption": "Group scene shown for context; excluded from single-person matching."
+    },
+    {
+      "file": "groups/mixed_images-8.jpg",
+      "source_folder": "Amitabh and Shahid",
+      "source_file": "images-8.jpeg",
+      "subject": "Amitabh and Shahid collection",
+      "role": "group",
+      "face_count": 8,
+      "resolution": [
+        552,
+        554
+      ],
+      "caption": "Group scene shown for context; excluded from single-person matching."
+    },
+    {
+      "file": "groups/mixed_images-9.jpg",
+      "source_folder": "Amitabh and Shahid",
+      "source_file": "images-9.jpeg",
+      "subject": "Amitabh and Shahid collection",
+      "role": "group",
+      "face_count": 7,
+      "resolution": [
+        738,
+        369
+      ],
+      "caption": "Group scene shown for context; excluded from single-person matching."
+    }
+  ]
+}

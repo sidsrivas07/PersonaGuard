@@ -105,6 +105,19 @@ def candidate_dir(mode: Optional[DemoMode] = None):
     active_mode = mode or get_demo_mode()
     return BASE_DIR / "sandbox" / "gallery" / "candidates" if active_mode == DemoMode.SANDBOX else CANDIDATES_DIR
 
+
+def candidate_files(mode: DemoMode):
+    directory = candidate_dir(mode)
+    if not directory.exists():
+        return []
+    allowed = None
+    if mode == DemoMode.SANDBOX:
+        from sandbox.fixtures import matchable_gallery_names
+        allowed = matchable_gallery_names()
+    return [p for p in sorted(directory.iterdir()) if p.is_file()
+            and p.suffix.lower() in (".png", ".jpg", ".jpeg")
+            and (allowed is None or p.name in allowed)]
+
 # Shared InsightFace Computer Vision models
 cv_config = FaceMatchConfig(similarity_threshold=0.45)
 detector = FaceDetector(cv_config)
@@ -634,16 +647,13 @@ async def detect_face(file: UploadFile = File(...), consent_given: bool = Form(F
 def list_candidates(db: Session = Depends(get_db)):
     """List all candidate images available in the candidate pool."""
     candidates = []
-    directory = candidate_dir(get_account_demo_mode(db))
-    if directory.exists():
-        for idx, img_file in enumerate(sorted(directory.iterdir()), 1):
-            if img_file.is_file() and img_file.suffix.lower() in (".png", ".jpg", ".jpeg"):
-                candidates.append({
-                    "id": idx,
-                    "filename": img_file.name,
-                    "source": "Web Scan Discovery (Public media index)",
-                    "url": f"/api/candidates/image/{img_file.name}",
-                })
+    for idx, img_file in enumerate(candidate_files(get_account_demo_mode(db)), 1):
+        candidates.append({
+            "id": idx,
+            "filename": img_file.name,
+            "source": "Local gallery fixture",
+            "url": f"/api/candidates/image/{img_file.name}",
+        })
     return candidates
 
 
@@ -652,7 +662,7 @@ def get_candidate_image(filename: str, db: Session = Depends(get_db)):
     """Serve a candidate image file for UI previews."""
     directory = candidate_dir(get_account_demo_mode(db))
     file_path = directory / filename
-    if file_path.resolve().parent != directory.resolve() or file_path.suffix.lower() not in (".png", ".jpg", ".jpeg") or not file_path.is_file():
+    if file_path.resolve().parent != directory.resolve() or file_path not in candidate_files(get_account_demo_mode(db)):
         raise HTTPException(status_code=404, detail="Candidate image not found.")
     return FileResponse(file_path)
 
@@ -694,12 +704,7 @@ async def match_face(
                 temp_ref_path = temp_ref.name
                 temp_ref.write(content)
 
-        directory = candidate_dir(get_account_demo_mode(db))
-        candidate_paths = [
-            str(f)
-            for f in sorted(directory.iterdir())
-            if f.is_file() and f.suffix.lower() in (".png", ".jpg", ".jpeg")
-        ] if directory.exists() else []
+        candidate_paths = [str(f) for f in candidate_files(get_account_demo_mode(db))]
 
         if not candidate_paths:
             return {

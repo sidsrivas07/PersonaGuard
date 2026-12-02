@@ -2,28 +2,117 @@
   "member1@example.invalid": {
     "expected_exposure_score": 20,
     "findings": [
-      {"url": "http://localhost:9000/social/m1-name", "category": "Social profile", "severity": "Low", "needs_confirmation": true},
-      {"url": "http://localhost:9000/news/m1-email", "category": "Contact info", "severity": "Medium", "needs_confirmation": false},
-      {"url": "http://localhost:9000/directory/m1-phone", "category": "Personal details", "severity": "High", "needs_confirmation": false},
-      {"url": "http://localhost:9000/forum/m1-id", "category": "Personal details", "severity": "Critical", "needs_confirmation": false},
-      {"url": "http://localhost:9000/directory/m1-collision", "category": "Personal details", "severity": "Low", "needs_confirmation": true},
-      {"url": "http://localhost:9000/api/breach?email=member1@example.invalid", "category": "Breach", "severity": "Critical", "needs_confirmation": false}
+      {
+        "url": "http://localhost:9000/social/m1-name",
+        "category": "Social profile",
+        "severity": "Low",
+        "needs_confirmation": true
+      },
+      {
+        "url": "http://localhost:9000/news/m1-email",
+        "category": "Contact info",
+        "severity": "Medium",
+        "needs_confirmation": false
+      },
+      {
+        "url": "http://localhost:9000/directory/m1-phone",
+        "category": "Personal details",
+        "severity": "High",
+        "needs_confirmation": false
+      },
+      {
+        "url": "http://localhost:9000/forum/m1-id",
+        "category": "Personal details",
+        "severity": "Critical",
+        "needs_confirmation": false
+      },
+      {
+        "url": "http://localhost:9000/directory/m1-collision",
+        "category": "Personal details",
+        "severity": "Low",
+        "needs_confirmation": true
+      },
+      {
+        "url": "http://localhost:9000/api/breach?email=member1@example.invalid",
+        "category": "Breach",
+        "severity": "Critical",
+        "needs_confirmation": false
+      }
     ]
   },
   "member2@example.invalid": {
     "expected_exposure_score": 2,
     "findings": [
-      {"url": "http://localhost:9000/social/m2-social", "category": "Social profile", "severity": "Low", "needs_confirmation": true},
-      {"url": "http://localhost:9000/forum/m2-forum", "category": "Contact info", "severity": "Medium", "needs_confirmation": false}
+      {
+        "url": "http://localhost:9000/social/m2-social",
+        "category": "Social profile",
+        "severity": "Low",
+        "needs_confirmation": true
+      },
+      {
+        "url": "http://localhost:9000/forum/m2-forum",
+        "category": "Contact info",
+        "severity": "Medium",
+        "needs_confirmation": false
+      }
     ]
   },
   "member3@example.invalid": {
     "expected_exposure_score": 9,
     "findings": [
-      {"url": "http://localhost:9000/news/m3-news", "category": "Contact info", "severity": "Medium", "needs_confirmation": false},
-      {"url": "http://localhost:9000/api/breach?email=member3@example.invalid", "category": "Breach", "severity": "Critical", "needs_confirmation": false}
+      {
+        "url": "http://localhost:9000/news/m3-news",
+        "category": "Contact info",
+        "severity": "Medium",
+        "needs_confirmation": false
+      },
+      {
+        "url": "http://localhost:9000/api/breach?email=member3@example.invalid",
+        "category": "Breach",
+        "severity": "Critical",
+        "needs_confirmation": false
+      }
     ]
   },
-  "zero@example.invalid": {"expected_exposure_score": 0, "findings": []},
-  "collision@example.invalid": {"expected_exposure_score": 0, "findings": []}
+  "zero@example.invalid": {
+    "expected_exposure_score": 0,
+    "findings": []
+  },
+  "collision@example.invalid": {
+    "expected_exposure_score": 0,
+    "findings": []
+  },
+  "face_gallery": {
+    "threshold": 0.45,
+    "reference_and_true_matches": {
+      "Shah Rukh Khan": {
+        "reference": "reference.jpg",
+        "true_matches": []
+      },
+      "Ranbir Kapoor": {
+        "reference": "candidates/ranbir_01.jpg",
+        "true_matches": [
+          "ranbir_02.jpg",
+          "ranbir_03.jpg",
+          "ranbir_04.jpg"
+        ]
+      },
+      "Amitabh Bachchan": {
+        "reference": "candidates/amitabh_01.jpg",
+        "true_matches": [
+          "amitabh_02.jpg",
+          "amitabh_03.jpg"
+        ]
+      },
+      "Shahid Kapoor": {
+        "reference": "candidates/shahid_01.jpg",
+        "true_matches": [
+          "shahid_02.jpg",
+          "shahid_03.jpg"
+        ]
+      }
+    },
+    "decoy_rule": "All other single-person portraits are cross-person decoys. Group photos are gallery-only and never matched.",
+    "gallery_page_prefix": "http://localhost:9000/gallery/item/"
+  }
 }

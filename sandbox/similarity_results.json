@@ -1,0 +1,367 @@
+{
+  "model": "insightface-buffalo_l-v1",
+  "threshold": 0.45,
+  "note": "Measured locally on user-provided portraits. Same-file scores are tautological and excluded from accuracy claims.",
+  "pairs": [
+    {
+      "reference": "shah_rukh_khan",
+      "candidate": "amitabh_01.jpg",
+      "score": -0.0202,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "shah_rukh_khan",
+      "candidate": "amitabh_02.jpg",
+      "score": -0.0398,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "shah_rukh_khan",
+      "candidate": "amitabh_03.jpg",
+      "score": 0.0038,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "shah_rukh_khan",
+      "candidate": "ranbir_01.jpg",
+      "score": 0.078,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "shah_rukh_khan",
+      "candidate": "ranbir_02.jpg",
+      "score": 0.1272,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "shah_rukh_khan",
+      "candidate": "ranbir_03.jpg",
+      "score": 0.097,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "shah_rukh_khan",
+      "candidate": "ranbir_04.jpg",
+      "score": 0.1248,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "shah_rukh_khan",
+      "candidate": "shahid_01.jpg",
+      "score": 0.0293,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "shah_rukh_khan",
+      "candidate": "shahid_02.jpg",
+      "score": 0.0126,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "shah_rukh_khan",
+      "candidate": "shahid_03.jpg",
+      "score": 0.0988,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "ranbir",
+      "candidate": "amitabh_01.jpg",
+      "score": 0.0107,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "ranbir",
+      "candidate": "amitabh_02.jpg",
+      "score": 0.0749,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "ranbir",
+      "candidate": "amitabh_03.jpg",
+      "score": 0.0974,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "ranbir",
+      "candidate": "ranbir_01.jpg",
+      "score": 1.0,
+      "face_count": 1,
+      "status": "success",
+      "match": true,
+      "role": "same_file"
+    },
+    {
+      "reference": "ranbir",
+      "candidate": "ranbir_02.jpg",
+      "score": 0.73,
+      "face_count": 1,
+      "status": "success",
+      "match": true,
+      "role": "true_match"
+    },
+    {
+      "reference": "ranbir",
+      "candidate": "ranbir_03.jpg",
+      "score": 0.7177,
+      "face_count": 1,
+      "status": "success",
+      "match": true,
+      "role": "true_match"
+    },
+    {
+      "reference": "ranbir",
+      "candidate": "ranbir_04.jpg",
+      "score": 0.6085,
+      "face_count": 1,
+      "status": "success",
+      "match": true,
+      "role": "true_match"
+    },
+    {
+      "reference": "ranbir",
+      "candidate": "shahid_01.jpg",
+      "score": 0.022,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "ranbir",
+      "candidate": "shahid_02.jpg",
+      "score": 0.0012,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "ranbir",
+      "candidate": "shahid_03.jpg",
+      "score": -0.0599,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "amitabh",
+      "candidate": "amitabh_01.jpg",
+      "score": 1.0,
+      "face_count": 1,
+      "status": "success",
+      "match": true,
+      "role": "same_file"
+    },
+    {
+      "reference": "amitabh",
+      "candidate": "amitabh_02.jpg",
+      "score": 0.7928,
+      "face_count": 1,
+      "status": "success",
+      "match": true,
+      "role": "true_match"
+    },
+    {
+      "reference": "amitabh",
+      "candidate": "amitabh_03.jpg",
+      "score": 0.7266,
+      "face_count": 1,
+      "status": "success",
+      "match": true,
+      "role": "true_match"
+    },
+    {
+      "reference": "amitabh",
+      "candidate": "ranbir_01.jpg",
+      "score": 0.0107,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "amitabh",
+      "candidate": "ranbir_02.jpg",
+      "score": 0.0781,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "amitabh",
+      "candidate": "ranbir_03.jpg",
+      "score": 0.0644,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "amitabh",
+      "candidate": "ranbir_04.jpg",
+      "score": 0.0514,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "amitabh",
+      "candidate": "shahid_01.jpg",
+      "score": 0.0467,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "amitabh",
+      "candidate": "shahid_02.jpg",
+      "score": 0.0179,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "amitabh",
+      "candidate": "shahid_03.jpg",
+      "score": 0.0669,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "shahid",
+      "candidate": "amitabh_01.jpg",
+      "score": 0.0467,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "shahid",
+      "candidate": "amitabh_02.jpg",
+      "score": 0.0369,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "shahid",
+      "candidate": "amitabh_03.jpg",
+      "score": 0.0966,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "shahid",
+      "candidate": "ranbir_01.jpg",
+      "score": 0.022,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "shahid",
+      "candidate": "ranbir_02.jpg",
+      "score": -0.0125,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "shahid",
+      "candidate": "ranbir_03.jpg",
+      "score": 0.0662,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "shahid",
+      "candidate": "ranbir_04.jpg",
+      "score": 0.0225,
+      "face_count": 1,
+      "status": "success",
+      "match": false,
+      "role": "cross_person_decoy"
+    },
+    {
+      "reference": "shahid",
+      "candidate": "shahid_01.jpg",
+      "score": 1.0,
+      "face_count": 1,
+      "status": "success",
+      "match": true,
+      "role": "same_file"
+    },
+    {
+      "reference": "shahid",
+      "candidate": "shahid_02.jpg",
+      "score": 0.6982,
+      "face_count": 1,
+      "status": "success",
+      "match": true,
+      "role": "true_match"
+    },
+    {
+      "reference": "shahid",
+      "candidate": "shahid_03.jpg",
+      "score": 0.4818,
+      "face_count": 1,
+      "status": "success",
+      "match": true,
+      "role": "true_match"
+    }
+  ]
+}

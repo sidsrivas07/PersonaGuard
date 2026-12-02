@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from sandbox.fixtures import BREACHES, PAGES, PERSONAS
+from sandbox.fixtures import BREACHES, PAGES, PERSONAS, gallery_images
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -70,18 +70,31 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, "{broken JSON", "application/json")
             return
         if parsed.path == "/gallery":
-            gallery = Path(__file__).parent / "gallery"
-            items = [f"<li><img width='160' src='/gallery/candidates/{escape(p.name)}' alt='Candidate fixture'></li>"
-                     for p in sorted((gallery / "candidates").glob("*.jpeg"))]
-            self.send(200, "<h1>Local user-provided face fixtures</h1><p>Reference image:</p>"
-                           "<img width='160' src='/gallery/reference.jpg' alt='Reference fixture'><ul>"
+            items = [f"<li><a href='/gallery/item/{escape(item['file'])}'>"
+                     f"<img width='160' src='/gallery/{escape(item['file'])}' alt='{escape(item['subject'])} photo'>"
+                     f"<strong>{escape(item['subject'])}</strong> · {escape(item['role'])}</a></li>"
+                     for item in gallery_images()]
+            self.send(200, "<h1>Local user-provided face fixtures</h1>"
+                           "<p>Portraits are local match candidates; group scenes are context only.</p><ul>"
                            + "".join(items) + "</ul>")
+            return
+        if parsed.path.startswith("/gallery/item/"):
+            name = parsed.path.removeprefix("/gallery/item/")
+            item = next((entry for entry in gallery_images() if entry["file"] == name), None)
+            if item is None:
+                self.send(404, "Image page not found")
+                return
+            self.send(200, f"<!doctype html><html><title>{escape(item['subject'])} fixture</title><body>"
+                      f"<h1>{escape(item['subject'])}</h1><p>{escape(item['caption'])}</p>"
+                      f"<img src='/gallery/{escape(name)}' alt='{escape(item['subject'])} local fixture'>"
+                      "<p>PersonaGuard Sandbox: supplied locally for face comparison; results need confirmation.</p>"
+                      "<p><a href='/gallery'>Back to gallery</a></p></body></html>")
             return
         if parsed.path.startswith("/gallery/"):
             gallery = (Path(__file__).parent / "gallery").resolve()
             relative = parsed.path.removeprefix("/gallery/")
             image = (gallery / relative).resolve()
-            allowed = image == gallery / "reference.jpg" or image.parent == gallery / "candidates"
+            allowed = any(item["file"] == relative for item in gallery_images())
             if not allowed or image.suffix.lower() not in (".jpg", ".jpeg", ".png") or not image.is_file():
                 self.send(404, "Image not found")
                 return

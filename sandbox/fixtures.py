@@ -1,5 +1,18 @@
 """All identities and exposures here are invented for the local sandbox."""
 
+import json
+from pathlib import Path
+
+
+def gallery_images():
+    """Metadata only; image bytes remain in the gitignored local gallery."""
+    manifest = Path(__file__).with_name("gallery_manifest.json")
+    return json.loads(manifest.read_text())["images"]
+
+
+def matchable_gallery_names():
+    return {Path(item["file"]).name for item in gallery_images() if item["role"] == "portrait"}
+
 PERSONAS = {
     "member1@example.invalid": {"name": "Demo Member One", "city": "Harbor City"},
     "member2@example.invalid": {"name": "Demo Member Two", "city": "Maple City"},

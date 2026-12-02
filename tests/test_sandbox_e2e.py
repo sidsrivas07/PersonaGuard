@@ -21,7 +21,8 @@ from backend.config import DemoMode, set_demo_mode
 from backend.audit_log import AuditLog  # register audit table
 
 
-GROUND_TRUTH = json.loads((Path(__file__).parent.parent / "sandbox" / "expected_findings.json").read_text())
+ALL_EXPECTATIONS = json.loads((Path(__file__).parent.parent / "sandbox" / "expected_findings.json").read_text())
+GROUND_TRUTH = {email: expected for email, expected in ALL_EXPECTATIONS.items() if "@" in email}
 
 
 @pytest.mark.parametrize("email", GROUND_TRUTH)
@@ -82,9 +83,9 @@ def test_score_confirm_then_resolve_and_takedown_draft():
         engine.dispose()
 
 
-@pytest.mark.skipif(not (Path(__file__).parent.parent / "sandbox/gallery/reference.jpg").exists(),
+@pytest.mark.skipif(not (Path(__file__).parent.parent / "sandbox/gallery/candidates/ranbir_01.jpg").exists(),
                     reason="User-provided local face fixture not present")
-def test_consented_local_face_fixture(monkeypatch):
+def test_consented_local_face_fixture(monkeypatch, tmp_path):
     """Opt-in integration check; this loads the local face model when run."""
     if not __import__("os").environ.get("SANDBOX_FACE_E2E"):
         pytest.skip("Set SANDBOX_FACE_E2E=1 to run the face model check")
@@ -96,14 +97,45 @@ def test_consented_local_face_fixture(monkeypatch):
     prior = __import__("backend.config", fromlist=["get_demo_mode"]).get_demo_mode()
     set_demo_mode(DemoMode.SANDBOX)
     try:
-        portrait = (Path(__file__).parent.parent / "sandbox/gallery/reference.jpg").read_bytes()
+        import tempfile
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+        portrait = (Path(__file__).parent.parent / "sandbox/gallery/candidates/ranbir_01.jpg").read_bytes()
         upload = UploadFile(file=io.BytesIO(portrait), filename="reference.jpg",
                             headers=Headers({"content-type": "image/jpeg"}))
         result = asyncio.run(match_face(reference=upload, consent_given=True, db=db))
         assert result["success"]
         assert result["total_candidates"] >= 1
+        assert result["positive_matches"] >= 3
         assert all("similarity" in m for m in result["matches"])
+        assert all(m["finding_id"] is not None for m in result["matches"] if m["is_match"])
+        assert all(f.status == "needs_confirmation" for f in db.query(Finding).all())
+        assert list(tmp_path.iterdir()) == []
     finally:
         set_demo_mode(prior)
         db.close()
         engine.dispose()
+
+
+@pytest.mark.skipif(not (Path(__file__).parent.parent / "sandbox/gallery/candidates/ranbir_01.jpg").exists(),
+                    reason="Local gallery photos are gitignored")
+def test_gallery_true_matches_and_cross_person_decoys():
+    """Run local InsightFace on every curated portrait; threshold is not tuned by this test."""
+    from face_matching import FaceMatchConfig, FaceMatchPipeline
+    from sandbox.fixtures import matchable_gallery_names
+
+    root = Path(__file__).parent.parent / "sandbox/gallery"
+    all_candidates = [root / "candidates" / name for name in sorted(matchable_gallery_names())]
+    assert len(all_candidates) == 10
+    assert all(path.is_file() for path in all_candidates)
+    expected = ALL_EXPECTATIONS["face_gallery"]
+    pipeline = FaceMatchPipeline(FaceMatchConfig(similarity_threshold=expected["threshold"]))
+    for subject, spec in expected["reference_and_true_matches"].items():
+        result = pipeline.match_against_candidates(str(root / spec["reference"]),
+                                                    [str(path) for path in all_candidates])
+        for match in result.matches:
+            filename = Path(match.candidate_image_path).name
+            assert match.num_faces_detected == 1, (subject, filename)
+            if filename in spec["true_matches"]:
+                assert match.is_match, (subject, filename, match.similarity_score)
+            elif filename != Path(spec["reference"]).name:
+                assert not match.is_match, (subject, filename, match.similarity_score)
