@@ -181,7 +181,7 @@ def test_github_and_breach_connectors_mocked(monkeypatch):
         return httpx.Response(429, request=req, text="rate limited")
 
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: FakeClient(rate_limited))
-    monkeypatch.setattr("backend.connectors.breach.CONNECTOR_RETRY_DELAY", 0)
+    monkeypatch.setattr("backend.connectors.base.CONNECTOR_RETRY_DELAY", 0)
     res_429 = asyncio.run(BreachConnector().execute({"email": "fake@example.invalid"}))
     assert res_429.status == SourceStatus.FAILED
 
@@ -204,7 +204,7 @@ def test_github_and_breach_connectors_mocked(monkeypatch):
 
     # Mocked GitHubConnector success
     monkeypatch.setattr("backend.connectors.github_connector.GITHUB_PAT", "fake-gh-pat")
-    monkeypatch.setattr("backend.connectors.github_connector.CONNECTOR_RETRY_DELAY", 0, raising=False)
+    monkeypatch.setattr("backend.connectors.base.CONNECTOR_RETRY_DELAY", 0)
 
     def gh_ok(url):
         req = httpx.Request("GET", url)

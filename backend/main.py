@@ -677,6 +677,8 @@ async def match_face(
         raise HTTPException(status_code=403, detail="Profile scan consent required.")
     if reference is None:
         raise HTTPException(status_code=400, detail="Upload a reference image you have permission to use.")
+    if hasattr(threshold, "default"):
+        threshold = threshold.default
     if threshold is None or not 0 <= threshold <= 1:
         raise HTTPException(status_code=422, detail="Threshold must be between 0 and 1.")
     log_action(db, "biometric_consent", details='{"given": true, "operation": "match"}')
