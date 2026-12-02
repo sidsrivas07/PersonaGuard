@@ -88,7 +88,7 @@ export default function FindingDetail({ findingId, onClose }) {
           <dt>Date discovered</dt>
           <dd className="tabular">{f.dateFound}</dd>
           <dt>Confidence</dt>
-          <dd className="tabular">{f.confidence}% (simulated)</dd>
+          <dd className="tabular">{f.confidence}%{(f.isCached || demoMode === 'cached') ? ' (simulated)' : ''}</dd>
           <dt>Recommended action</dt>
           <dd>{f.recommendedAction}</dd>
         </dl>

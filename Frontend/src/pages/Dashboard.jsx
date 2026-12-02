@@ -1,7 +1,6 @@
 import { Play } from 'lucide-react';
 import { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { SOURCES } from '../data/mockData';
 import ExposureScore from '../components/ExposureScore';
 import SeverityChart from '../components/SeverityChart';
 import ExposureTrendChart from '../components/ExposureTrendChart';
@@ -47,7 +46,8 @@ export default function Dashboard() {
     ? `${attentionCount} item${attentionCount !== 1 ? 's' : ''} need your attention`
     : 'Your footprint looks clean — keep it that way.';
 
-  const sourceLabel = demoMode === 'sandbox' ? 'Sandbox web' : latestScanMetadata?.sourcesLive > 0 && demoMode !== 'cached' ? 'Live results' : 'Demo data';
+  const sourceLabel = demoMode === 'sandbox' ? 'Sandbox web' : demoMode === 'cached' ? 'Simulated demo data' : latestScanMetadata?.sourcesLive > 0 ? 'Live results' : 'Hybrid scan';
+  const configuredSourcesCount = latestScanMetadata?.sources || connectorHealth.length || (demoMode === 'cached' ? 6 : 0);
   const startScan = () => {
     if (!profile.consentGiven) setPage('identity');
     else runScan();
@@ -62,7 +62,7 @@ export default function Dashboard() {
     <div className="stack">
       {/* ── Demo Banner (thin, dismissible) ─────────────────────────── */}
       <DemoNotice>
-        {sourceLabel} &mdash; {exposureScore}/100 &middot; {findings.length} findings &middot; {critical} critical &middot; {demoMode === 'sandbox' ? connectorHealth.length : latestScanMetadata?.sources || SOURCES.length} sources configured
+        {sourceLabel} &mdash; {exposureScore}/100 &middot; {findings.length} findings &middot; {critical} critical &middot; {configuredSourcesCount} sources configured
       </DemoNotice>
 
       {/* ── Page Header ─────────────────────────────────────────────── */}
@@ -161,7 +161,7 @@ export default function Dashboard() {
         </div>
         <div className="stat-divider" />
         <div className="stat-item">
-          <span className="stat-num">{SOURCES.length}</span>
+          <span className="stat-num">{configuredSourcesCount}</span>
           <span className="stat-lbl">Sources scanned</span>
         </div>
       </div>

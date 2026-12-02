@@ -67,6 +67,7 @@ class UserProfile(Base):
     handles_json = Column(Text, default='{"linkedin":"demo-user","github":"demo-user","instagram":"demo.user","x":"demo_user"}')
     consent_given = Column(Boolean, default=False)
     consent_date = Column(String(20), default="")
+    demo_mode = Column(String(20), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     def to_dict(self):

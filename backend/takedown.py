@@ -19,12 +19,19 @@ def generate_takedown_draft(finding, profile, recipient: str):
     if not finding.url:
         raise ValueError("This finding has no exact URL to request removal from.")
     deadline = (date.today() + timedelta(days=14)).isoformat()
-    subject = f"Request to review and remove my personal data at {finding.url}"
-    body = (f"Hello,\n\nI am {profile.full_name} ({profile.email}). The page at {finding.url} "
-            f"appears to expose my information: {finding.masked_value or finding.title}. "
-            "Please review it and remove my personal data where applicable. "
-            f"Please respond by {deadline} and tell me if you need to verify my identity.\n\n"
-            f"Thank you,\n{profile.full_name}")
+    subject = f"Erasure Request (DPDP Act 2023 / GDPR Art. 17) — {finding.url}"
+    body = (
+        f"Hello,\n\n"
+        f"I am {profile.full_name} ({profile.email}). The page at {finding.url} "
+        f"appears to expose my personal data: {finding.masked_value or finding.title}.\n\n"
+        f"Pursuant to my right to erasure and correction under India's Digital Personal Data "
+        f"Protection Act, 2023 (DPDP Act 2023) and my right to erasure under Article 17 of the "
+        f"General Data Protection Regulation (GDPR), I request that you erase and/or de-index "
+        f"this personal data without undue delay.\n\n"
+        f"Please respond by {deadline} (within 14 days) confirming removal, or let me know if "
+        f"you require identity verification.\n\n"
+        f"Thank you,\n{profile.full_name}"
+    )
     return {"recipient": recipient, "subject": subject, "body": body,
             "findingId": finding.id, "deadline": deadline}
 

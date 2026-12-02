@@ -8,6 +8,7 @@ exposure scoring, and deep learning face-matching.
 import json
 import os
 import tempfile
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -20,7 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from backend.config import DemoMode, get_demo_mode, set_demo_mode
+from backend.config import DemoMode, get_demo_mode
 from backend.database import (
     Account,
     Alert,
@@ -38,10 +39,21 @@ from backend.database import (
 from face_matching import FaceMatchConfig, FaceMatchPipeline
 from face_matching.face_detector import FaceDetector
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Ensure database tables exist and baseline demo data is seeded."""
+    init_db(seed_baseline=False)
+    from backend.audit_log import AuditLog
+    from backend.database import Base, engine
+    Base.metadata.create_all(bind=engine)
+    yield
+
+
 app = FastAPI(
     title="PersonaGuard Full API",
     description="Privacy-focused identity exposure audit and face-matching backend.",
     version="2.0.0",
+    lifespan=lifespan,
 )
 
 
@@ -77,22 +89,25 @@ TEMP_UPLOAD_DIR = BASE_DIR / "temp_uploads"
 TEMP_UPLOAD_DIR.mkdir(exist_ok=True)
 
 
-def candidate_dir():
-    return BASE_DIR / "sandbox" / "gallery" / "candidates" if get_demo_mode() == DemoMode.SANDBOX else CANDIDATES_DIR
+def get_account_demo_mode(db: Optional[Session]) -> DemoMode:
+    """Read the authenticated account's demo mode, falling back to env default."""
+    if db is not None:
+        profile = db.query(UserProfile).first()
+        if profile and profile.demo_mode:
+            try:
+                return DemoMode(profile.demo_mode.lower())
+            except ValueError:
+                pass
+    return get_demo_mode()
+
+
+def candidate_dir(mode: Optional[DemoMode] = None):
+    active_mode = mode or get_demo_mode()
+    return BASE_DIR / "sandbox" / "gallery" / "candidates" if active_mode == DemoMode.SANDBOX else CANDIDATES_DIR
 
 # Shared InsightFace Computer Vision models
 cv_config = FaceMatchConfig(similarity_threshold=0.45)
 detector = FaceDetector(cv_config)
-
-
-@app.on_event("startup")
-def on_startup():
-    """Ensure database tables exist and baseline demo data is seeded."""
-    init_db(seed_baseline=False)
-    # Also create audit_log and dismissed_results tables
-    from backend.audit_log import AuditLog
-    from backend.database import Base, engine
-    Base.metadata.create_all(bind=engine)
 
 
 # ── Pydantic Request Models ──────────────────────────────────────────
@@ -395,7 +410,7 @@ def request_takedown(payload: TakedownRequest, db: Session = Depends(get_db)):
     db.add(Alert(type="reminder", title="Follow up on removal request",
                  message=f"Follow up about finding #{finding.id}.",
                  time=(now + timedelta(days=14)).strftime("%Y-%m-%d %H:%M")))
-    if get_demo_mode() != DemoMode.LIVE:
+    if get_account_demo_mode(db) != DemoMode.LIVE:
         from backend.takedown import DemoOutboxSender
         DemoOutboxSender().send(db, recipient, payload.subject, payload.body, finding.id)
     db.commit()
@@ -406,14 +421,14 @@ def request_takedown(payload: TakedownRequest, db: Session = Depends(get_db)):
 
 @app.get("/api/outbox")
 def list_outbox(db: Session = Depends(get_db)):
-    if get_demo_mode() == DemoMode.LIVE:
+    if get_account_demo_mode(db) == DemoMode.LIVE:
         raise HTTPException(status_code=403, detail="Demo outbox is unavailable in live mode.")
     return [m.to_dict() for m in db.query(DemoOutboxMessage).order_by(DemoOutboxMessage.id.desc()).all()]
 
 
 @app.post("/api/outbox")
 def write_outbox(payload: OutboxWrite, db: Session = Depends(get_db)):
-    if get_demo_mode() == DemoMode.LIVE:
+    if get_account_demo_mode(db) == DemoMode.LIVE:
         raise HTTPException(status_code=403, detail="Demo outbox is unavailable in live mode.")
     from backend.audit_log import log_action
     from backend.takedown import DemoOutboxSender
@@ -438,8 +453,10 @@ def toggle_remediation_action(action_id: int, db: Session = Depends(get_db)):
     new_status = "Pending" if action.status == "Completed" else "Completed"
     action.status = new_status
 
-    # Update associated findings
-    linked_ids = json.loads(action.finding_ids_json or "[]")
+    # Update associated findings (supports both finding_ids_json and singular finding_id)
+    linked_ids = list(json.loads(action.finding_ids_json or "[]"))
+    if action.finding_id and action.finding_id not in linked_ids:
+        linked_ids.append(action.finding_id)
     if linked_ids:
         for fid in linked_ids:
             finding = db.query(Finding).filter(Finding.id == fid).first()
@@ -614,10 +631,10 @@ async def detect_face(file: UploadFile = File(...), consent_given: bool = Form(F
 
 
 @app.get("/api/candidates")
-def list_candidates():
+def list_candidates(db: Session = Depends(get_db)):
     """List all candidate images available in the candidate pool."""
     candidates = []
-    directory = candidate_dir()
+    directory = candidate_dir(get_account_demo_mode(db))
     if directory.exists():
         for idx, img_file in enumerate(sorted(directory.iterdir()), 1):
             if img_file.is_file() and img_file.suffix.lower() in (".png", ".jpg", ".jpeg"):
@@ -631,9 +648,9 @@ def list_candidates():
 
 
 @app.get("/api/candidates/image/{filename}")
-def get_candidate_image(filename: str):
+def get_candidate_image(filename: str, db: Session = Depends(get_db)):
     """Serve a candidate image file for UI previews."""
-    directory = candidate_dir()
+    directory = candidate_dir(get_account_demo_mode(db))
     file_path = directory / filename
     if file_path.resolve().parent != directory.resolve() or file_path.suffix.lower() not in (".png", ".jpg", ".jpeg") or not file_path.is_file():
         raise HTTPException(status_code=404, detail="Candidate image not found.")
@@ -675,7 +692,7 @@ async def match_face(
                 temp_ref_path = temp_ref.name
                 temp_ref.write(content)
 
-        directory = candidate_dir()
+        directory = candidate_dir(get_account_demo_mode(db))
         candidate_paths = [
             str(f)
             for f in sorted(directory.iterdir())
@@ -784,20 +801,26 @@ def enforce_scan_limit(account_id: int):
 
 
 @app.get("/api/settings/demo-mode")
-def get_current_demo_mode():
-    """Return current DEMO_MODE setting."""
-    mode = get_demo_mode()
+def get_current_demo_mode(db: Session = Depends(get_db)):
+    """Return current DEMO_MODE setting for the authenticated account."""
+    mode = get_account_demo_mode(db)
     return {"mode": mode.value}
 
 
 @app.put("/api/settings/demo-mode")
 def update_demo_mode(payload: DemoModeUpdate, db: Session = Depends(get_db)):
-    """Switch DEMO_MODE at runtime (live / cached / hybrid)."""
+    """Switch DEMO_MODE for the authenticated account (live / cached / hybrid / sandbox)."""
     try:
         new_mode = DemoMode(payload.mode.lower())
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid mode. Use: live, cached, hybrid, sandbox")
-    set_demo_mode(new_mode)
+
+    profile = db.query(UserProfile).first()
+    if not profile:
+        profile = UserProfile()
+        db.add(profile)
+    profile.demo_mode = new_mode.value
+    db.commit()
 
     from backend.audit_log import log_action
     log_action(db, action="demo_mode_changed", details=json.dumps({"new_mode": new_mode.value}))
@@ -827,15 +850,16 @@ async def run_live_scan(request: LiveScanRequest, http_request: Request, db: Ses
     now = _time.time()
 
     profile_dict = profile_row.to_dict()
+    active_mode = get_account_demo_mode(db)
 
     log_action(db, action="scan_started", resource_type="scan",
-               details=json.dumps({"mode": get_demo_mode().value}))
+               details=json.dumps({"mode": active_mode.value}))
 
     # Run scan engine
-    scan_result = await run_scan(profile_dict, scan_id=f"scan_{int(now)}")
+    scan_result = await run_scan(profile_dict, scan_id=f"scan_{int(now)}", mode=active_mode)
     for source in scan_result.source_results:
         _last_connector_states[source.connector_id] = "failing" if source.status.value in ("failed", "skipped") else (
-            "cached" if source.cached else "sandbox" if get_demo_mode() == DemoMode.SANDBOX else "configured")
+            "cached" if source.cached else "sandbox" if active_mode == DemoMode.SANDBOX else "configured")
     for source in scan_result.source_results:
         log_action(db, "connector_called", resource_type="scan", resource_id=scan_result.scan_id,
                    source=source.connector_name,
@@ -873,11 +897,19 @@ async def run_live_scan(request: LiveScanRequest, http_request: Request, db: Ses
 
         if not existing:
             classification = classify(" ".join((rf.title, rf.snippet, rf.masked_value)), profile_dict.get("fullName", ""))
+            is_curated = bool(rf.raw_data.get("curated"))
+            final_severity = rf.severity if is_curated else classification.severity
+            if is_curated and classification.severity != rf.severity:
+                reason = f"Curated {rf.severity} rule ({rf.category.lower()})"
+                confidence = rf.confidence
+            else:
+                reason = classification.reason
+                confidence = classification.confidence
             new_finding = Finding(
                 title=rf.title,
                 source=rf.source,
                 category=rf.category,
-                severity=rf.severity if rf.raw_data.get("curated") else classification.severity,
+                severity=final_severity,
                 date_found=now_str[:10],
                 recommended_action=rf.recommended_action,
                 masked_value=rf.masked_value,
@@ -887,9 +919,9 @@ async def run_live_scan(request: LiveScanRequest, http_request: Request, db: Ses
                 snippet=rf.snippet,
                 matched_fields_json=json.dumps(rf.matched_fields),
                 connector_id=scan_result.scan_id,
-                is_cached=getattr(rf, '_cached', False),
-                classification_reason=classification.reason,
-                classification_confidence=classification.confidence,
+                is_cached=getattr(rf, '_cached', False) or active_mode == DemoMode.CACHED,
+                classification_reason=reason,
+                classification_confidence=confidence,
             )
             db.add(new_finding)
             new_finding_count += 1
@@ -949,11 +981,11 @@ async def run_live_scan(request: LiveScanRequest, http_request: Request, db: Ses
 
 
 @app.get("/api/health/connectors")
-def connector_health_check():
+def connector_health_check(db: Session = Depends(get_db)):
     """Report configuration and the last observed scan result without inventing success."""
     from backend.connectors import get_all_connectors
     from backend.connectors.sandbox import SOURCES, SandboxConnector, sandbox_base_url
-    mode = get_demo_mode()
+    mode = get_account_demo_mode(db)
     sandbox_reachable = False
     if mode == DemoMode.SANDBOX:
         try:

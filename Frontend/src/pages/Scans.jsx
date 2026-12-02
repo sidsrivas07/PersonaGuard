@@ -26,8 +26,17 @@ function CandidateImage({ url, alt }) {
 }
 
 export default function Scans() {
-  const { scans, scanState, runScan, profile, referencePhoto, setPage, setScanState, confirmFinding } = useApp();
-  const [reviews, setReviews] = useState({}); // matchId -> decision
+  const { scans, scanState, runScan, profile, referencePhoto, setPage, setScanState, confirmFinding, findings } = useApp();
+  const [deferredIds, setDeferredIds] = useState({});
+
+  const reviewStatusFor = (m) => {
+    if (!m.finding_id) return null;
+    const found = findings.find((f) => f.id === m.finding_id);
+    if (found?.status === 'Open') return 'Confirmed';
+    if (found?.status === 'Resolved') return 'Rejected';
+    if (deferredIds[m.finding_id]) return 'Needs review';
+    return null;
+  };
   
   // Face-matching state
   const [matchData, setMatchData] = useState({
@@ -212,22 +221,26 @@ export default function Scans() {
               </div>
 
               <div>
-                {reviews[m.id] && reviews[m.id] !== 'Needs review' ? (
-                  <StatusBadge value={reviews[m.id]} />
-                ) : (
-                  <div className="row gap">
-                    {reviews[m.id] === 'Needs review' && <span className="muted small">Still awaiting confirmation.</span>}
-                    <button className="btn small" disabled={!m.finding_id} onClick={async () => { if (await confirmFinding(m.finding_id, 'yes')) setReviews({ ...reviews, [m.id]: 'Confirmed' }); }}>
-                      Confirm
-                    </button>
-                    <button className="btn small" disabled={!m.finding_id} onClick={async () => { if (await confirmFinding(m.finding_id, 'no')) setReviews({ ...reviews, [m.id]: 'Rejected' }); }}>
-                      Reject
-                    </button>
-                    <button className="btn small" disabled={!m.finding_id} onClick={async () => { if (await confirmFinding(m.finding_id, 'not_sure')) setReviews({ ...reviews, [m.id]: 'Needs review' }); }}>
-                      Not sure
-                    </button>
-                  </div>
-                )}
+                {(() => {
+                  const review = reviewStatusFor(m);
+                  if (review && review !== 'Needs review') {
+                    return <StatusBadge value={review} />;
+                  }
+                  return (
+                    <div className="row gap">
+                      {review === 'Needs review' && <span className="muted small">Still awaiting confirmation.</span>}
+                      <button className="btn small" disabled={!m.finding_id} onClick={() => confirmFinding(m.finding_id, 'yes')}>
+                        Confirm
+                      </button>
+                      <button className="btn small" disabled={!m.finding_id} onClick={() => confirmFinding(m.finding_id, 'no')}>
+                        Reject
+                      </button>
+                      <button className="btn small" disabled={!m.finding_id} onClick={async () => { if (await confirmFinding(m.finding_id, 'not_sure')) setDeferredIds((d) => ({ ...d, [m.finding_id]: true })); }}>
+                        Not sure
+                      </button>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           ))}

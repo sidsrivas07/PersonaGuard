@@ -62,6 +62,7 @@ async def run_scan(
     profile: Dict[str, Any],
     scan_id: str = "",
     on_progress: Optional[Callable[[ScanProgress], None]] = None,
+    mode: Optional[DemoMode] = None,
 ) -> ScanResult:
     """
     Execute the full connector pool scan.
@@ -71,7 +72,7 @@ async def run_scan(
     In hybrid mode:  all connectors run; failed/unavailable ones fall back to cached.
     """
     start = time.monotonic()
-    mode = get_demo_mode()
+    mode = mode or get_demo_mode()
     cached_connector = CachedDemoConnector()
     connectors = ([SandboxConnector(source) for source in SANDBOX_SOURCES]
                   if mode == DemoMode.SANDBOX else get_all_connectors())

@@ -64,6 +64,7 @@ export function AppProvider({ children }) {
   const [demoMode, setDemoModeState] = useState('cached');
   const [connectorHealth, setConnectorHealth] = useState([]);
   const [backendScore, setBackendScore] = useState(null);
+  const [backendTrend, setBackendTrend] = useState([]);
   const [latestScanMetadata, setLatestScanMetadata] = useState(null);
   const [backendLoading, setBackendLoading] = useState(Boolean(getToken()));
   const [backendError, setBackendError] = useState('');
@@ -96,6 +97,9 @@ export function AppProvider({ children }) {
 
         if (dashRes.status === 'fulfilled' && dashRes.value.exposureScore !== undefined) {
           setBackendScore(dashRes.value.exposureScore);
+          if (Array.isArray(dashRes.value.trendHistory)) {
+            setBackendTrend(dashRes.value.trendHistory);
+          }
         } else {
           setBackendError('Could not load dashboard data from the backend.');
         }
@@ -146,7 +150,11 @@ export function AppProvider({ children }) {
   const severityCounts = ['Critical', 'High', 'Medium', 'Low'].map((name) => ({
     name, value: openFindings.filter((f) => f.severity === name).length,
   }));
-  const trendData = TREND_HISTORY.map((p, i) => (i === TREND_HISTORY.length - 1 ? { ...p, score: exposureScore } : p));
+  const trendData = backendTrend.length > 0
+    ? backendTrend.map((p, i) => (i === backendTrend.length - 1 ? { ...p, score: exposureScore } : p))
+    : demoMode === 'cached'
+      ? TREND_HISTORY.map((p, i) => (i === TREND_HISTORY.length - 1 ? { ...p, score: exposureScore } : p))
+      : [{ label: 'Live Now', score: exposureScore }];
   const unreadAlerts = alerts.filter((a) => !a.read).length;
 
   // Sync profile update to backend
@@ -188,7 +196,11 @@ export function AppProvider({ children }) {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || 'Confirmation failed.');
-      setFindings((list) => list.map((f) => f.id === id ? data.finding : f));
+      setFindings((list) =>
+        list.some((f) => f.id === id)
+          ? list.map((f) => (f.id === id ? data.finding : f))
+          : [...list, data.finding]
+      );
       setBackendScore(data.exposureScore);
       setBackendError('');
       return data;
@@ -203,7 +215,11 @@ export function AppProvider({ children }) {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || 'Classification update failed.');
-      setFindings((list) => list.map((f) => f.id === id ? data.finding : f));
+      setFindings((list) =>
+        list.some((f) => f.id === id)
+          ? list.map((f) => (f.id === id ? data.finding : f))
+          : [...list, data.finding]
+      );
       setBackendScore(data.exposureScore);
       setBackendError('');
       return data;
@@ -226,7 +242,9 @@ export function AppProvider({ children }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || 'Remediation update failed.');
       setRemediation((list) => list.map((a) => (a.id === id ? data.action : a)));
-      setFindings((list) => list.map((f) => (action.findingIds?.includes(f.id) ? { ...f, status: completing ? 'Resolved' : 'Open' } : f)));
+      const linked = new Set(action.findingIds || []);
+      if (action.findingId) linked.add(action.findingId);
+      setFindings((list) => list.map((f) => (linked.has(f.id) ? { ...f, status: completing ? 'Resolved' : 'Open' } : f)));
       setBackendScore(data.exposureScore);
       setBackendError('');
     } catch (err) {
@@ -263,6 +281,7 @@ export function AppProvider({ children }) {
       ]);
       setFindings(newFindings); setScans(newScans); setAlerts(newAlerts);
       setBackendScore(dashboard.exposureScore);
+      if (Array.isArray(dashboard.trendHistory)) setBackendTrend(dashboard.trendHistory);
       setLatestScanMetadata(result.scan);
       setScanState({ status: result.scan.status === 'Failed' ? 'failed' : 'completed', progress: 100, currentSource: '', completedIndex: result.sourceDetails.length,
         sourceDetails: result.sourceDetails, error: result.scan.error || '' });

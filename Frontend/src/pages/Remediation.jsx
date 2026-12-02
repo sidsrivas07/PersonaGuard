@@ -50,6 +50,13 @@ export default function Remediation() {
               <div>
                 <strong>{a.title}</strong>
                 <p className="muted" style={{ marginTop: 2 }}>{a.description}</p>
+                {a.status === 'Requested' && (
+                  <p className="muted small tabular" style={{ marginTop: 4 }}>
+                    {a.recipient && <>To: {a.recipient}</>}
+                    {a.requestedAt && <> · Requested {a.requestedAt.slice(0, 10)}</>}
+                    {a.followUpDate && <> · Follow up by {a.followUpDate.slice(0, 10)}</>}
+                  </p>
+                )}
               </div>
               <div className="row gap">
                 <StatusBadge value={a.priority} />
