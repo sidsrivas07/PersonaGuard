@@ -1,5 +1,7 @@
 """Create three fake local demo accounts with isolated cached baselines."""
 
+from __future__ import annotations
+
 import argparse
 import os
 
